@@ -9,6 +9,7 @@ export interface AuthResponse {
   accessToken: string;
   expiresAt: string;
   sessionExpiresAt: string;
+  idleTimeoutMinutes: number;
   member: MemberProfile;
 }
 
@@ -27,17 +28,30 @@ export class AuthService {
   // Access Token 只保存在記憶體，不寫入 localStorage，降低 XSS 竊取風險。
   private session: AuthResponse | null = null;
   private refreshPromise: Promise<AuthResponse | null> | null = null;
+  private sessionVersion = 0;
+  private readonly tabKey = 'linfish.auth.tab';
+  private readonly activityKey = 'linfish.auth.activity';
+  private readonly idleKey = 'linfish.auth.idle';
+  private readonly memberKey = 'linfish.auth.member';
+  private readonly logoutKey = 'linfish.auth.logout';
+  private lastServerActivityAt = 0;
 
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
   private absoluteTimer: ReturnType<typeof setTimeout> | null = null;
   private lastActivityResetAt = 0;
   private redirectingAfterExpiry = false;
 
-  private readonly idleTimeoutMs = 30 * 60 * 1000;
+  private idleTimeoutMs = Number(sessionStorage.getItem('linfish.auth.idle')) || 60 * 60 * 1000;
   private readonly activityEvents = ['pointerdown', 'keydown', 'scroll', 'touchstart'] as const;
 
   readonly isAuthenticated = signal(false);
   readonly currentMember = signal<MemberProfile | null>(null);
+
+  updateMemberProfile(member: MemberProfile): void {
+    if (!this.session || !this.isAuthenticated() || this.session.member.userNo !== member.userNo) return;
+    this.session = { ...this.session, member };
+    this.currentMember.set(member);
+  }
 
   constructor() {
     // 清除舊版曾寫入 localStorage 的 JWT；正式流程不再使用該資料。
@@ -46,6 +60,29 @@ export class AuthService {
     for (const eventName of this.activityEvents) {
       window.addEventListener(eventName, this.handleActivity, { passive: true });
     }
+    window.addEventListener('storage', (event) => {
+      if (event.key === this.logoutKey) {
+        this.sessionVersion++;
+        sessionStorage.removeItem(this.tabKey);
+        sessionStorage.removeItem(this.activityKey);
+        sessionStorage.removeItem(this.idleKey);
+        sessionStorage.removeItem(this.memberKey);
+        this.clearSession();
+        if (this.isProtectedPage()) void this.router.navigate(['/login'], { replaceUrl: true });
+      }
+    });
+    window.addEventListener('pageshow', (event) => {
+      if (event.persisted && this.isProtectedPage()) {
+        if (!this.hasTabSession() || this.idleExpired()) {
+          this.sessionVersion++;
+          this.clearSession();
+          window.location.replace('/login');
+        } else {
+          // 從瀏覽器快取返回時重新載入，由路由守衛重新驗證。
+          window.location.reload();
+        }
+      }
+    });
 
     // 延後到服務建構完成後再恢復 Session，避免 HttpClient 攔截器循環注入。
     queueMicrotask(() => void this.restoreSession());
@@ -70,6 +107,7 @@ export class AuthService {
   }
 
   async signIn(email: string, password: string): Promise<AuthResponse> {
+    const version = ++this.sessionVersion;
     const response = await firstValueFrom(
       this.http.post<AuthResponse>(
         `${environment.apiBaseUrl}/auth/login`,
@@ -81,11 +119,21 @@ export class AuthService {
       ),
     );
 
+    if (version !== this.sessionVersion) throw new Error('登入狀態已變更，請重新登入。');
+    sessionStorage.setItem(this.tabKey, '1');
+    sessionStorage.setItem(this.memberKey, response.member.userNo);
+    sessionStorage.setItem(this.activityKey, String(Date.now()));
+    this.lastServerActivityAt = Date.now();
     this.saveSession(response);
     return response;
   }
 
   async getSession(): Promise<AuthResponse | null> {
+    if (!this.hasTabSession()) return null;
+    if (this.idleExpired()) {
+      await this.handleExpiredSession();
+      return null;
+    }
     if (this.session && !this.isExpired(this.session.expiresAt)) {
       return this.session;
     }
@@ -99,6 +147,7 @@ export class AuthService {
   }
 
   async refreshSession(): Promise<AuthResponse | null> {
+    if (!this.hasTabSession() || this.idleExpired()) return null;
     // 多個 API 同時收到 401 時只允許一個 Refresh 請求，避免 Token 輪替競爭。
     if (this.refreshPromise) {
       return this.refreshPromise;
@@ -112,14 +161,21 @@ export class AuthService {
   }
 
   async signOut(): Promise<void> {
+    const pendingRefresh = this.refreshPromise;
+    this.sessionVersion++;
+    sessionStorage.removeItem(this.tabKey);
+    sessionStorage.removeItem(this.activityKey);
+    sessionStorage.removeItem(this.idleKey);
+    sessionStorage.removeItem(this.memberKey);
+    this.clearSession();
+    localStorage.setItem(this.logoutKey, String(Date.now()) + Math.random().toString(36));
     try {
+      if (pendingRefresh) await pendingRefresh;
       await firstValueFrom(
         this.http.post(`${environment.apiBaseUrl}/auth/logout`, {}, { withCredentials: true }),
       );
     } catch {
       // 即使網路中斷，前端仍必須立即清除記憶體中的 Access Token。
-    } finally {
-      this.clearSession();
     }
   }
 
@@ -129,7 +185,8 @@ export class AuthService {
     }
 
     this.redirectingAfterExpiry = true;
-    await this.signOut();
+    if (this.hasTabSession()) await this.signOut();
+    else this.clearSession();
     await this.router.navigate(['/login'], {
       queryParams: { expired: '1' },
     });
@@ -137,10 +194,13 @@ export class AuthService {
   }
 
   private async restoreSession(): Promise<void> {
+    if (!this.hasTabSession()) return;
+    if (this.idleExpired()) { await this.handleExpiredSession(); return; }
     await this.refreshSession();
   }
 
   private async requestRefresh(): Promise<AuthResponse | null> {
+    const version = this.sessionVersion;
     try {
       const response = await firstValueFrom(
         this.http.post<AuthResponse>(
@@ -150,10 +210,21 @@ export class AuthService {
         ),
       );
 
+      if (version !== this.sessionVersion || !this.hasTabSession()) return null;
+      if (!response.member.userNo || response.member.userNo !== sessionStorage.getItem(this.memberKey)) {
+        this.sessionVersion++;
+        sessionStorage.removeItem(this.tabKey);
+        sessionStorage.removeItem(this.activityKey);
+        sessionStorage.removeItem(this.idleKey);
+        sessionStorage.removeItem(this.memberKey);
+        this.clearSession();
+        return null;
+      }
+      this.lastServerActivityAt = Date.now();
       this.saveSession(response);
       return response;
     } catch {
-      this.clearSession();
+      if (version === this.sessionVersion) this.clearSession();
       return null;
     }
   }
@@ -162,6 +233,10 @@ export class AuthService {
     this.session = response;
     this.isAuthenticated.set(true);
     this.currentMember.set(response.member);
+    if (Number.isFinite(response.idleTimeoutMinutes) && response.idleTimeoutMinutes > 0) {
+      this.idleTimeoutMs = response.idleTimeoutMinutes * 60 * 1000;
+      sessionStorage.setItem(this.idleKey, String(this.idleTimeoutMs));
+    }
     this.redirectingAfterExpiry = false;
     this.scheduleIdleLogout();
     this.scheduleAbsoluteLogout(response.sessionExpiresAt);
@@ -179,6 +254,7 @@ export class AuthService {
     if (!this.session) {
       return;
     }
+    if (this.idleExpired()) { void this.handleExpiredSession(); return; }
 
     // scroll 等事件可能高頻觸發，每秒最多重設一次計時器。
     const now = Date.now();
@@ -187,14 +263,18 @@ export class AuthService {
     }
 
     this.lastActivityResetAt = now;
+    sessionStorage.setItem(this.activityKey, String(now));
     this.scheduleIdleLogout();
+    if (now - this.lastServerActivityAt >= 5 * 60 * 1000) void this.refreshSession();
   };
 
   private scheduleIdleLogout(): void {
     this.clearTimer('idle');
+    const lastActivity = Number(sessionStorage.getItem(this.activityKey));
+    const remaining = Math.max(0, lastActivity + this.idleTimeoutMs - Date.now());
     this.idleTimer = setTimeout(() => {
       void this.handleExpiredSession();
-    }, this.idleTimeoutMs);
+    }, remaining);
   }
 
   private scheduleAbsoluteLogout(sessionExpiresAt: string): void {
@@ -228,5 +308,14 @@ export class AuthService {
   private isExpired(expiresAt: string): boolean {
     const expiresAtMs = new Date(expiresAt).getTime();
     return !Number.isFinite(expiresAtMs) || expiresAtMs <= Date.now();
+  }
+
+  private hasTabSession(): boolean { return sessionStorage.getItem(this.tabKey) === '1'; }
+  private idleExpired(): boolean {
+    const last = Number(sessionStorage.getItem(this.activityKey));
+    return !Number.isFinite(last) || last <= 0 || Date.now() - last >= this.idleTimeoutMs;
+  }
+  private isProtectedPage(): boolean {
+    return /^\/(account|admin)(\/|$)/.test(window.location.pathname) || window.location.pathname === '/checkout';
   }
 }

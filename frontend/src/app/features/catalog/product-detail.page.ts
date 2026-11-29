@@ -1,8 +1,9 @@
 import { CurrencyPipe } from '@angular/common';
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { DomSanitizer } from '@angular/platform-browser';
 import { ActivatedRoute, RouterLink } from '@angular/router';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { StoreService } from '../../core/services/store.service';
 
 export function youtubeVideoId(value: string | null | undefined): string | null {
@@ -38,8 +39,8 @@ export function youtubeVideoId(value: string | null | undefined): string | null 
         <span class="product-info__category">商品資訊</span>
         <h1>{{p.name}}</h1>
         @if(store.isMember()) {
-          @if(chosenSku(); as s){<div class="detail-price"><strong>{{s.price | currency:'TWD':'NT$':'1.0-0'}}</strong>@if(s.originalPrice !== null){<del>{{s.originalPrice | currency:'TWD':'NT$':'1.0-0'}}</del>}</div>}
-          @else if(p.skus?.length){<div class="detail-price"><strong>{{priceBounds()[0] | currency:'TWD':'NT$':'1.0-0'}}@if(priceBounds()[1]!==priceBounds()[0]){ ～ {{priceBounds()[1] | currency:'TWD':'NT$':'1.0-0'}}}</strong>@if(suggestedBounds();as bounds){<del>{{bounds[0] | currency:'TWD':'NT$':'1.0-0'}}@if(bounds[1]!==bounds[0]){ ～ {{bounds[1] | currency:'TWD':'NT$':'1.0-0'}}}</del>}</div>}
+          @if(chosenSku(); as s){<div class="detail-price"><strong>{{s.price | currency:'TWD':'NT$':'1.0-2'}}</strong>@if(s.originalPrice !== null){<del>{{s.originalPrice | currency:'TWD':'NT$':'1.0-2'}}</del>}</div>}
+          @else if(p.skus?.length){<div class="detail-price"><strong>{{priceBounds()[0] | currency:'TWD':'NT$':'1.0-2'}}@if(priceBounds()[1]!==priceBounds()[0]){ ～ {{priceBounds()[1] | currency:'TWD':'NT$':'1.0-2'}}}</strong>@if(suggestedBounds();as bounds){<del>{{bounds[0] | currency:'TWD':'NT$':'1.0-2'}}@if(bounds[1]!==bounds[0]){ ～ {{bounds[1] | currency:'TWD':'NT$':'1.0-2'}}}</del>}</div>}
         }
         @if(p.description){<div class="product-info__description" [class.expanded]="descriptionExpanded()">{{p.description}}</div><button class="description-toggle" type="button" (click)="descriptionExpanded.set(!descriptionExpanded())">{{descriptionExpanded() ? '收合商品介紹' : '查看完整介紹'}}</button>}
         @if(store.isMember()){
@@ -60,8 +61,9 @@ export function youtubeVideoId(value: string | null | undefined): string | null 
 export class ProductDetailPageComponent {
   readonly store=inject(StoreService); private route=inject(ActivatedRoute);
   private sanitizer=inject(DomSanitizer);
-  private id=this.route.snapshot.paramMap.get('slug');
-  readonly product=computed(()=>this.store.productBySlug(this.id));
+  private id=signal<string | null>(null);
+  constructor(){const destroyRef=inject(DestroyRef);this.route.paramMap.pipe(takeUntilDestroyed(destroyRef)).subscribe(params=>{const id=params.get('slug');this.id.set(id);if(id)void this.store.loadProduct(id);});destroyRef.onDestroy(()=>this.store.clearProduct());}
+  readonly product=computed(()=>this.store.productBySlug(this.id()));
   readonly videoId=computed(()=>youtubeVideoId(this.product()?.videoUrl));
   readonly videoEmbed=computed(()=>{const id=this.videoId();return id ? this.sanitizer.bypassSecurityTrustResourceUrl(`https://www.youtube-nocookie.com/embed/${id}`) : null;});
   readonly videoSelected=signal(false);

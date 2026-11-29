@@ -3,3 +3,7 @@
   height: 100%;
   object-fit: cover;
 }
+.product-card__image-link { position: absolute; inset: 0; display: grid; place-items: center; }
+.favorite.is-favorite { color: #d9474b; background: #fff; }
+.favorite:disabled { opacity: .6; cursor: wait; }
+.favorite-error { position: relative; margin: 8px 0 38px; color: #ad3838; font-size: 12px; line-height: 1.4; }

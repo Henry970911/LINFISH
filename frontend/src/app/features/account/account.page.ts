@@ -1,17 +1,20 @@
 import { CurrencyPipe, DatePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { ChangeDetectorRef, Component, OnInit, inject } from '@angular/core';
+import { ChangeDetectorRef, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink, RouterLinkActive } from '@angular/router';
 import { AuthService } from '../../core/services/auth.service';
 import { MemberProfile, MemberService } from '../../core/services/member.service';
 import { OrderService, OrderSummary } from '../../core/services/order.service';
 import { orderStatusName } from './order-status';
+import { FavoritesService } from '../../core/services/favorites.service';
+import { ProductCardComponent } from '../../shared/components/product-card.component';
+import { Product } from '../../core/models/store.models';
 
 @Component({
   selector: 'app-account-page',
   standalone: true,
-  imports: [CurrencyPipe, DatePipe, FormsModule, RouterLink, RouterLinkActive],
+  imports: [CurrencyPipe, DatePipe, FormsModule, RouterLink, RouterLinkActive, ProductCardComponent],
   template: `
     <section class="account-hero">
       <div class="container">
@@ -69,7 +72,7 @@ import { orderStatusName } from './order-status';
               ><a routerLink="/account/orders">查看訂單 →</a>
             </div>
             <div>
-              <span>收藏商品</span><b>0</b><a routerLink="/account/favorites">查看收藏 →</a>
+              <span>收藏商品</span><b>{{ favorites.loaded() ? favorites.count() : '—' }}</b><a routerLink="/account/favorites">查看收藏 →</a>
             </div>
             <div>
               <span>會員狀態</span><b>{{ member?.status === 1 ? '正常' : '停用' }}</b
@@ -95,7 +98,7 @@ import { orderStatusName } from './order-status';
                       <tr>
                         <td><a [routerLink]="['/account/orders', order.id]">{{ order.orderNo }}</a></td>
                         <td><span class="order-status" [class.is-cancelled]="order.stat === 'ZZ'">{{ statusName(order.stat) }}</span></td>
-                        <td>{{ order.total | currency: 'TWD' : 'NT$' }}</td>
+                        <td>{{ order.total | currency: 'TWD' : 'NT$' : '1.0-2' }}</td>
                       </tr>
                     }
                   </tbody>
@@ -139,7 +142,7 @@ import { orderStatusName } from './order-status';
                             >{{ statusName(order.stat) }}</span
                           >
                         </td>
-                        <td>{{ order.total | currency: 'TWD' : 'NT$' }}</td>
+                        <td>{{ order.total | currency: 'TWD' : 'NT$' : '1.0-2' }}</td>
                         <td>
                           <a
                             [routerLink]="['/account/orders', order.id]"
@@ -160,18 +163,21 @@ import { orderStatusName } from './order-status';
           <div class="account-heading">
             <span class="eyebrow">PROFILE</span>
             <h2>個人資料</h2>
-            <p>以下資料來自目前登入的會員帳號。</p>
+            <p>可以修改姓名與手機，其他帳號資料請聯繫客服。</p>
           </div>
-          <form class="account-panel profile-form">
+          <form class="account-panel profile-form" (ngSubmit)="saveProfile()">
             <div class="form-grid">
               <label>會員編號<input name="userNo" [ngModel]="member?.userNo" readonly /></label>
               <label>會員等級<input name="memberTier" [ngModel]="tierLabel" readonly /></label>
-              <label>姓名<input name="name" [(ngModel)]="profile.name" readonly /></label>
+              <label>姓名<input name="name" [(ngModel)]="profile.name" required maxlength="100" autocomplete="name" [disabled]="profileSaving" /></label>
               <label
                 >手機<input
                   name="phone"
                   [(ngModel)]="profile.phone"
-                  readonly
+                  type="tel"
+                  maxlength="30"
+                  autocomplete="tel"
+                  [disabled]="profileSaving"
                   placeholder="尚未設定"
               /></label>
               <label class="full"
@@ -184,19 +190,43 @@ import { orderStatusName } from './order-status';
                   readonly
               /></label>
             </div>
-            <p>資料修改 API 尚未開放；目前僅顯示資料庫中的真實會員資料。</p>
+            @if (profileError) { <p class="account-error" role="alert">{{ profileError }}</p> }
+            @if (profileSuccess) { <p class="profile-success" role="status">{{ profileSuccess }}</p> }
+            <div class="profile-actions">
+              <button class="btn btn--dark" type="submit" [disabled]="profileSaving">{{ profileSaving ? '儲存中…' : '儲存變更' }}</button>
+            </div>
           </form>
         } @else {
           <div class="account-heading">
             <span class="eyebrow">FAVORITES</span>
             <h2>收藏清單</h2>
           </div>
+          @if (favorites.loading() && !favorites.loaded()) {
+            <div class="account-panel"><p>正在讀取收藏商品…</p></div>
+          } @else if (favorites.error()) {
+            <div class="account-panel"><p role="alert">{{ favorites.error() }}</p><button class="btn btn--dark" type="button" (click)="favorites.load()">重新載入</button></div>
+          } @else if (favorites.count()) {
+            @if (favoriteActionError()) { <p role="alert" class="account-error">{{ favoriteActionError() }}</p> }
+            <div class="favorites-grid">
+              @for (item of favoriteCards(); track item.item.productId) {
+                @if (item.item.available) {
+                  <app-product-card [product]="item.product" />
+                } @else {
+                  <article class="favorite-unavailable">
+                    <div class="favorite-unavailable__image">@if (item.item.image) { <img [src]="item.item.image" [alt]="item.item.name" loading="lazy" /> } @else { <span>♡</span> }</div>
+                    <div><strong>{{ item.item.name }}</strong><p>商品目前已下架</p><button type="button" [disabled]="favorites.isPending(item.item.productId) || favorites.loading()" (click)="removeUnavailable(item.item.productId)">移除收藏</button></div>
+                  </article>
+                }
+              }
+            </div>
+          } @else {
           <div class="empty-state empty-state--small">
             <span>♡</span>
             <h2>尚無收藏商品</h2>
-            <p>收藏 API 串接後，商品會保存到你的帳戶。</p>
+            <p>點選商品上的愛心，將喜歡的商品加入收藏。</p>
             <a class="btn btn--dark" routerLink="/catalog">瀏覽商品</a>
           </div>
+          }
         }
       </main>
     </div>
@@ -210,6 +240,19 @@ export class AccountPageComponent implements OnInit {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly changeDetector = inject(ChangeDetectorRef);
+  readonly favorites = inject(FavoritesService);
+  readonly favoriteActionError = signal('');
+  readonly favoriteCards = computed(() => this.favorites.items().map(item => {
+    const group = ({ FISI: 'fish', AQUI: 'equipment', FEEI: 'food' } as Record<string, string>)[item.group] ?? '';
+    const product: Product = { id: item.productId, slug: String(item.productId), name: item.name, categorySlug: group, groupSlug: group, subcategorySlug: '', price: item.price ?? 0, emoji: '🐠', gradient: '#edf5f1', description: '', careLevel: '入門', size: '', temperature: '', stock: 0, image: item.image, hasPurchasableOptions: item.hasOptions };
+    return { item, product };
+  }));
+
+  async removeUnavailable(id: number): Promise<void> {
+    this.favoriteActionError.set('');
+    try { await this.favorites.toggle(id); }
+    catch { this.favoriteActionError.set('無法移除收藏，請稍後重試。'); }
+  }
 
   readonly section = (this.route.snapshot.data['section'] ?? 'overview') as string;
 
@@ -221,6 +264,44 @@ export class AccountPageComponent implements OnInit {
   profile = { name: '', phone: '', email: '' };
   loading = true;
   errorMessage = '';
+  profileSaving = false;
+  profileError = '';
+  profileSuccess = '';
+
+  async saveProfile(): Promise<void> {
+    if (this.profileSaving || !this.member) return;
+    this.profileError = '';
+    this.profileSuccess = '';
+    const name = this.profile.name.trim();
+    const phone = this.profile.phone.trim();
+    if (!name || name.length > 100 || /[\x00-\x1f\x7f]/.test(name)) {
+      this.profileError = '請輸入有效的姓名，最多 100 個字元。';
+      return;
+    }
+    if (phone.length > 30 || /[\x00-\x1f\x7f]/.test(phone)) {
+      this.profileError = '請輸入有效的手機號碼，最多 30 個字元。';
+      return;
+    }
+    this.profileSaving = true;
+    try {
+      const member = await this.memberService.updateMe(name, phone);
+      if (this.authService.currentMember()?.userNo !== member.userNo) return;
+      this.member = member;
+      this.profile = { name: member.userName, phone: member.userPhone ?? '', email: member.email };
+      this.authService.updateMemberProfile(member);
+      this.profileSuccess = '個人資料已儲存。';
+    } catch (error) {
+      if (error instanceof HttpErrorResponse && error.status === 401) {
+        await this.authService.handleExpiredSession();
+      } else {
+        this.profileError = error instanceof HttpErrorResponse && error.status === 400 && typeof error.error?.message === 'string'
+          ? error.error.message : '儲存失敗，請稍後再試。';
+      }
+    } finally {
+      this.profileSaving = false;
+      this.changeDetector.detectChanges();
+    }
+  }
 
   get displayName(): string {
     return this.member?.userName || this.member?.email.split('@')[0] || '會員';
@@ -258,6 +339,7 @@ export class AccountPageComponent implements OnInit {
 
   async ngOnInit(): Promise<void> {
     try {
+      if (this.section === 'favorites' && this.favorites.loaded()) void this.favorites.load();
       this.member = await this.memberService.getMe();
       this.profile = {
         name: this.member.userName,

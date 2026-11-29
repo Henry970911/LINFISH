@@ -212,7 +212,7 @@ export const routes: Routes = [
           items: ['會員清單', 'VIP／Regular 等級', '帳號狀態'],
         },
         loadComponent: () =>
-          import('./features/admin/admin-module.page').then((m) => m.AdminModulePageComponent),
+          import('./features/admin/admin-members.page').then((m) => m.AdminMembersPageComponent),
       },
       {
         path: 'orders',

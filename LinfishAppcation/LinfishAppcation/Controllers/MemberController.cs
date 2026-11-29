@@ -12,6 +12,32 @@ namespace LinfishAppcation.Controllers;
 [Authorize]
 public sealed class MembersController(AppDbContext dbContext) : ControllerBase
 {
+    public sealed record UpdateProfileRequest(string? Name, string? Phone);
+
+    [HttpPut("me")]
+    public async Task<ActionResult<MemberDto>> UpdateMe(UpdateProfileRequest request, CancellationToken cancellationToken)
+    {
+        var subject = User.FindFirstValue("sub") ?? User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (!Guid.TryParse(subject, out var userId)) return Unauthorized();
+
+        var name = request.Name?.Trim();
+        var phone = string.IsNullOrWhiteSpace(request.Phone) ? null : request.Phone.Trim();
+        if (string.IsNullOrEmpty(name) || name.Length > 100 || name.Any(char.IsControl))
+            return BadRequest(new { message = "請輸入有效的姓名，最多 100 個字元。" });
+        if (phone is { Length: > 30 } || (phone?.Any(char.IsControl) ?? false))
+            return BadRequest(new { message = "請輸入有效的手機號碼，最多 30 個字元。" });
+
+        var updated = await dbContext.Members
+            .Where(item => item.Id == userId && item.Status == 1 && item.DeleteRequestedAt == null)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(item => item.UserName, name)
+                .SetProperty(item => item.UserPhone, phone)
+                .SetProperty(item => item.UpdatedAt, DateTime.UtcNow), cancellationToken);
+        if (updated == 0) return Unauthorized();
+
+        return await GetMe(cancellationToken);
+    }
+
     [HttpGet("me")]
     public async Task<ActionResult<MemberDto>> GetMe(
         CancellationToken cancellationToken)

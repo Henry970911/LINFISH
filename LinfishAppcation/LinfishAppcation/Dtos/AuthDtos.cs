@@ -17,4 +17,5 @@ public sealed record AuthResponse(
     string AccessToken,
     DateTime ExpiresAt,
     DateTime SessionExpiresAt,
+    int IdleTimeoutMinutes,
     MemberDto Member);

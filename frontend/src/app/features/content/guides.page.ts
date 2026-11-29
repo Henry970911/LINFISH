@@ -8,7 +8,7 @@ import { RouterLink } from '@angular/router';
   template: `<section class="guides-hero">
       <div class="container">
         <span class="eyebrow eyebrow--light">AQUARIUM NOTES</span>
-        <h1>把複雜的水族知識，<br />說成真的看得懂。</h1>
+        <h1>把複雜的水族知識，說成真的看得懂。</h1>
         <p>從第一個魚缸，到水質管理與魚種搭配，陪你少走一點冤枉路。</p>
       </div>
     </section>
@@ -49,5 +49,10 @@ import { RouterLink } from '@angular/router';
         </div>
       </div>
     </section>`,
+  styles: [`
+    .guides-hero { min-height: 280px; display: flex; align-items: center; padding: 30px 0; }
+    .guides-hero h1 { font-size: clamp(32px, 4.2vw, 58px); }
+    @media (max-width: 600px) { .guides-hero { min-height: 220px; } }
+  `],
 })
 export class GuidesPageComponent {}

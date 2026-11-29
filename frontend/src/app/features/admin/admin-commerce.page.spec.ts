@@ -5,6 +5,27 @@ import { AdminCommercePageComponent } from './admin-commerce.page';
 import { vi } from 'vitest';
 
 describe('商品分類操作', () => {
+  it('本週新品開關在後端成功後才更新列表', async () => {
+    await TestBed.configureTestingModule({ imports: [AdminCommercePageComponent], providers: [provideHttpClient(), provideHttpClientTesting()] }).compileComponents();
+    const component = TestBed.createComponent(AdminCommercePageComponent).componentInstance;
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne(r => r.url.endsWith('/main-categories')).flush([]);
+    http.expectOne(r => r.url.endsWith('/categories')).flush([]);
+    http.expectOne(r => r.url.endsWith('/products')).flush([]);
+    http.expectOne(r => r.url.endsWith('/settings/taxes')).flush([]);
+    http.expectOne(r => r.url.endsWith('/settings/shipping')).flush([]);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const product = { id: 8, productNo: 'P8', categoryId: 2, productName: '魚', categoryName: '魚類', description: '說明', status: 'ACTIVE', proNo: 'FISI', image: null, minimumPrice: 100, maximumPrice: 100, stock: 5, videoUrl: null, variationName: null, variationMode: 'SINGLE', usesSharedInventory: true, isWeeklyFeatured: false };
+    component.products.set([product]);
+    const update = component.toggleWeeklyFeatured(product);
+    const request = http.expectOne(r => r.method === 'PATCH' && r.url.endsWith('/products/8/weekly-featured'));
+    expect(request.request.body).toEqual({ isWeeklyFeatured: true });
+    expect(component.products()[0].isWeeklyFeatured).toBe(false);
+    request.flush(null);
+    await update;
+    expect(component.products()[0].isWeeklyFeatured).toBe(true);
+    http.verify();
+  });
   it('新增商品資料不完整時列出缺少的欄位並停止送出', async () => {
     await TestBed.configureTestingModule({ imports: [AdminCommercePageComponent], providers: [provideHttpClient(), provideHttpClientTesting()] }).compileComponents();
     const component = TestBed.createComponent(AdminCommercePageComponent).componentInstance;

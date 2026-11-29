@@ -9,7 +9,7 @@ import { AfterSale, OrderDetail, OrderService, OrderStats, OrderSummary } from '
     selector: 'app-admin-orders-page', standalone: true, imports: [CurrencyPipe, DatePipe, FormsModule], template: `
 <!-- 2026-11-27：精簡頁面標題及上方留白。 -->
 <div class="admin-page-head orders-page-head"><div><h1>會員訂單</h1></div></div>
-<p role="status">{{message()}}</p>@if(stats();as s){<section class="admin-card editor-card"><h2>訂單概況</h2><div class="stats"><div><small>訂單總數</small><b>{{s.totalOrders}}</b></div><div><small>待付款</small><b>{{s.pendingPayment}}</b></div><div><small>核對中</small><b>{{s.pendingVerification}}</b></div><div><small>已取消</small><b>{{s.cancelled}}</b></div></div><p>訂單金額合計 {{s.totalAmount | currency:'TWD':'NT$'}} · 已付款 {{s.paidAmount | currency:'TWD':'NT$'}}（{{s.paidOrders}} 筆） · 已取消 {{s.cancelledAmount | currency:'TWD':'NT$'}} · 已確認退款 {{s.refundedAmount | currency:'TWD':'NT$'}}</p></section>}<!-- 2026-11-27：訂單列表依欄位排列，避免文字與金額重疊。 -->
+<p role="status">{{message()}}</p>@if(stats();as s){<section class="admin-card editor-card"><h2>訂單概況</h2><div class="stats"><div><small>訂單總數</small><b>{{s.totalOrders}}</b></div><div><small>待付款</small><b>{{s.pendingPayment}}</b></div><div><small>核對中</small><b>{{s.pendingVerification}}</b></div><div><small>已取消</small><b>{{s.cancelled}}</b></div></div><p>訂單金額合計 {{s.totalAmount | currency:'TWD':'NT$' : '1.0-2'}} · 已付款 {{s.paidAmount | currency:'TWD':'NT$' : '1.0-2'}}（{{s.paidOrders}} 筆） · 已取消 {{s.cancelledAmount | currency:'TWD':'NT$' : '1.0-2'}} · 已確認退款 {{s.refundedAmount | currency:'TWD':'NT$' : '1.0-2'}}</p></section>}<!-- 2026-11-27：訂單列表依欄位排列，避免文字與金額重疊。 -->
 <section class="admin-card editor-card order-list-card">
   <div class="order-list-heading"><div><h2>訂單列表</h2><p>查看訂單與會員資料</p></div><span>{{orders().length}} 筆訂單</span></div>
   @if(orders().length){
@@ -23,7 +23,7 @@ import { AfterSale, OrderDetail, OrderService, OrderStats, OrderSummary } from '
               <td><div class="order-customer"><strong>{{o.customerName}}</strong><small>{{o.customerNo}}</small></div></td>
               <td class="order-date">{{o.orderedAt | date:'yyyy/MM/dd HH:mm'}}</td>
               <td><span class="order-badge" [class.order-badge--review]="o.stat === '20'" [class.order-badge--paid]="o.stat === 'DD' || o.stat === '40'" [class.order-badge--cancelled]="o.stat === 'ZZ'">{{statusName(o.stat)}}</span></td>
-              <td class="amount-column order-amount">{{o.total | currency:'TWD':'NT$'}}</td>
+              <td class="amount-column order-amount">{{o.total | currency:'TWD':'NT$' : '1.0-2'}}</td>
               <td class="order-action"><button class="order-detail-button" type="button" (click)="openOrder(o.id, orderDialog)" [attr.aria-label]="'查看訂單 ' + o.orderNo + ' 明細'">查看明細 <span aria-hidden="true">→</span></button> @if(!o.isPaid && (!o.stat || o.stat === '10' || o.stat === 'ZZ')){<button class="order-detail-button" type="button" [disabled]="busy()" (click)="deleteOrder(o.id, o.orderNo)" [attr.aria-label]="'刪除訂單 ' + o.orderNo">刪除</button>}</td>
             </tr>
           }
@@ -79,19 +79,19 @@ import { AfterSale, OrderDetail, OrderService, OrderStats, OrderSummary } from '
         </dl>
         <h4>商品明細</h4>
         <div class="order-products">
-          @for(i of d.items;track i.id){<div class="order-product"><div><strong>{{i.productName}}</strong><small>{{i.skuName}} × {{i.quantity}}</small>@if(i.taxName){<small>{{i.taxName}} {{i.taxRate}}% · {{i.priceIncludesTax?'含稅':'未稅加計'}} · 稅額 {{i.taxAmount | currency:'TWD':'NT$'}}</small>}</div><strong>{{i.amount | currency:'TWD':'NT$'}}</strong></div>}
+          @for(i of d.items;track i.id){<div class="order-product"><div><strong>{{i.productName}}</strong><small>{{i.skuName}} × {{i.quantity}}</small>@if(i.taxName){<small>{{i.taxName}} {{i.taxRate}}% · {{i.priceIncludesTax?'含稅':'未稅加計'}} · 稅額 {{i.taxAmount | currency:'TWD':'NT$' : '1.0-2'}}</small>}</div><strong>{{i.amount | currency:'TWD':'NT$' : '1.0-2'}}</strong></div>}
         </div>
         <dl class="order-amounts">
-          <div><dt>商品小計</dt><dd>{{d.order.subtotal | currency:'TWD':'NT$'}}</dd></div>
-          <div><dt>稅額合計 <small>（含售價內稅額）</small></dt><dd>{{d.order.taxAmount | currency:'TWD':'NT$'}}</dd></div>
-          <div><dt>{{d.order.shippingMethodName || '配送'}}運費</dt><dd>{{d.order.shipping | currency:'TWD':'NT$'}}</dd></div>
-          <div><dt>折扣</dt><dd>{{d.order.discount | currency:'TWD':'NT$'}}</dd></div>
-          <div class="order-amounts__total"><dt>訂單總額</dt><dd>{{d.order.total | currency:'TWD':'NT$'}}</dd></div>
+          <div><dt>商品小計</dt><dd>{{d.order.subtotal | currency:'TWD':'NT$' : '1.0-2'}}</dd></div>
+          <div><dt>稅額合計 <small>（含售價內稅額）</small></dt><dd>{{d.order.taxAmount | currency:'TWD':'NT$' : '1.0-2'}}</dd></div>
+          <div><dt>{{d.order.shippingMethodName || '配送'}}運費</dt><dd>{{d.order.shipping | currency:'TWD':'NT$' : '1.0-2'}}</dd></div>
+          <div><dt>折扣</dt><dd>{{d.order.discount | currency:'TWD':'NT$' : '1.0-2'}}</dd></div>
+          <div class="order-amounts__total"><dt>訂單總額</dt><dd>{{d.order.total | currency:'TWD':'NT$' : '1.0-2'}}</dd></div>
         </dl>
       </section>
     </div>
 @if(d.order.isPaid && d.order.stat !== 'ZZ'){<section class="admin-card editor-card"><h2>新增售後／退款紀錄</h2><p>退款需由管理員實際處理；此處僅記錄，不會自動轉帳。</p><form (ngSubmit)="createAfterSale(d.order.id)"><label>原因<textarea name="reason" [(ngModel)]="afterReason" maxlength="2000" required></textarea></label><label>預計退款金額（可為 0）<input name="amount" type="number" min="0" step="0.01" [(ngModel)]="refundAmount" required /></label>@for(i of d.items;track i.id){<label>{{i.productName}} · {{i.skuName}}　售後實際數量（最多 {{i.quantity * i.unitsPerSale}}）<input type="number" min="0" [max]="i.quantity * i.unitsPerSale" step="1" [name]="'q'+i.id" [(ngModel)]="returnQuantities[i.id]" /></label>}<button class="admin-primary-btn" [disabled]="busy() || !afterReason.trim()">建立售後紀錄</button></form></section>}
-<section class="admin-card editor-card"><h2>售後紀錄</h2>@for(a of cases();track a.id){<div class="after-case"><p><b>{{caseLabel(a.status)}}</b> · {{a.reason}} · 退款 {{a.refundAmount | currency:'TWD':'NT$'}}</p><small>建立：{{a.createdBy}} {{a.createdAt | date:'yyyy/MM/dd HH:mm'}} @if(a.receivedAt){ · 收貨：{{a.receivedBy}} {{a.receivedAt | date:'yyyy/MM/dd HH:mm'}}} @if(a.refundedAt){ · 退款確認：{{a.refundedBy}} {{a.refundedAt | date:'yyyy/MM/dd HH:mm'}}}</small>@for(i of a.items;track i.id){<p>{{i.productName}} · {{i.skuName}} × {{i.quantity}} · {{i.restockedAt ? '已回補庫存' : '尚未回補'}} @if(d.order.stat !== 'ZZ' && !i.restockedAt && (a.status === 'RECEIVED' || a.status === 'REFUNDED')){<button type="button" [disabled]="busy()" (click)="restock(a.id,i.id,d.order.id)">回補庫存</button>}</p>}@if(a.status === 'OPEN' && a.items.length){<button type="button" [disabled]="busy()" (click)="caseStatus(a.id,'RECEIVED',d.order.id)">確認收到退貨</button>}@if(a.status === 'RECEIVED' || (a.status === 'OPEN' && !a.items.length)){<button type="button" [disabled]="busy()" (click)="caseStatus(a.id,'REFUNDED',d.order.id)">確認已人工退款</button>}@if(a.status !== 'CLOSED'){<button type="button" [disabled]="busy()" (click)="caseStatus(a.id,'CLOSED',d.order.id)">結案</button>}</div>}@empty{<p>尚無售後紀錄。</p>}</section>}
+<section class="admin-card editor-card"><h2>售後紀錄</h2>@for(a of cases();track a.id){<div class="after-case"><p><b>{{caseLabel(a.status)}}</b> · {{a.reason}} · 退款 {{a.refundAmount | currency:'TWD':'NT$' : '1.0-2'}}</p><small>建立：{{a.createdBy}} {{a.createdAt | date:'yyyy/MM/dd HH:mm'}} @if(a.receivedAt){ · 收貨：{{a.receivedBy}} {{a.receivedAt | date:'yyyy/MM/dd HH:mm'}}} @if(a.refundedAt){ · 退款確認：{{a.refundedBy}} {{a.refundedAt | date:'yyyy/MM/dd HH:mm'}}}</small>@for(i of a.items;track i.id){<p>{{i.productName}} · {{i.skuName}} × {{i.quantity}} · {{i.restockedAt ? '已回補庫存' : '尚未回補'}} @if(d.order.stat !== 'ZZ' && !i.restockedAt && (a.status === 'RECEIVED' || a.status === 'REFUNDED')){<button type="button" [disabled]="busy()" (click)="restock(a.id,i.id,d.order.id)">回補庫存</button>}</p>}@if(a.status === 'OPEN' && a.items.length){<button type="button" [disabled]="busy()" (click)="caseStatus(a.id,'RECEIVED',d.order.id)">確認收到退貨</button>}@if(a.status === 'RECEIVED' || (a.status === 'OPEN' && !a.items.length)){<button type="button" [disabled]="busy()" (click)="caseStatus(a.id,'REFUNDED',d.order.id)">確認已人工退款</button>}@if(a.status !== 'CLOSED'){<button type="button" [disabled]="busy()" (click)="caseStatus(a.id,'CLOSED',d.order.id)">結案</button>}</div>}@empty{<p>尚無售後紀錄。</p>}</section>}
     @else {
       <section class="admin-card tracking-panel">
         <h3>黑貓託運單號</h3>

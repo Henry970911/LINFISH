@@ -97,7 +97,9 @@ public sealed class OrdersController(AppDbContext db, InventoryNotifications inv
             if (orderId == 0) return Conflict(new { message = "無法產生不重複的訂單編號，請稍後再試。" });
             foreach (var line in quote.Lines)
             {
-                await using var cmd = new NpgsqlCommand("insert into cmepms.order_item(order_id,sku_id,product_name,sku_name,sku_no,unit_price,quantity,line_amount,tax_name,tax_rate_percent,price_includes_tax,tax_amount) values(@order,@sku,@product,@name,@no,@price,@qty,@amount,@tax_name,@rate,@included,@tax)", Connection, tx);
+                await using var cmd = new NpgsqlCommand("insert into cmepms.order_item(order_id,sku_id,inventory_id,units_per_sale,product_name,sku_name,sku_no,unit_price,quantity,line_amount,tax_name,tax_rate_percent,price_includes_tax,tax_amount) values(@order,@sku,@inventory,@units,@product,@name,@no,@price,@qty,@amount,@tax_name,@rate,@included,@tax)", Connection, tx);
+                cmd.Parameters.AddWithValue("inventory", line.InventoryId);
+                cmd.Parameters.AddWithValue("units", line.UnitsPerSale);
                 cmd.Parameters.AddWithValue("order", orderId); cmd.Parameters.AddWithValue("sku", line.SkuId); cmd.Parameters.AddWithValue("product", line.ProductName); cmd.Parameters.AddWithValue("name", line.SkuName); cmd.Parameters.AddWithValue("no", line.SkuNo); cmd.Parameters.AddWithValue("price", line.UnitPrice); cmd.Parameters.AddWithValue("qty", line.Quantity); cmd.Parameters.AddWithValue("amount", line.UnitPrice * line.Quantity + line.AdditionalTax); cmd.Parameters.AddWithValue("tax_name", line.TaxName); cmd.Parameters.AddWithValue("rate", line.TaxRate); cmd.Parameters.AddWithValue("included", line.IncludesTax); cmd.Parameters.AddWithValue("tax", line.TaxAmount); await cmd.ExecuteNonQueryAsync(ct);
             }
             await tx.CommitAsync(ct); return Ok(new { id = orderId, orderNo = no, total = quote.Total });
@@ -282,19 +284,60 @@ public sealed class OrdersController(AppDbContext db, InventoryNotifications inv
         if (await cmd.ExecuteScalarAsync(ct) is null) return Conflict(new { message = "訂單狀態已變更，只有已確認付款或已出貨的訂單可管理單號。" });
         await tx.CommitAsync(ct); return NoContent();
     }
-    // 2026-11-27：會員本人或管理員確認送達後，已出貨訂單轉為 40 已完成。
+
+    /// <summary>
+    /// 2026-11-27：會員本人或管理員確認送達後，已出貨訂單轉為 40 已完成。
+    /// </summary>
+    /// <param name="id"></param>
+    /// <param name="ct"></param>
+    /// <returns></returns>
     [HttpPost("{id:long}/complete")]
     public async Task<IActionResult> Complete(long id, CancellationToken ct)
     {
-        if (!Guid.TryParse(User.FindFirstValue("sub"), out var userId)) return Unauthorized();
+        if (!Guid.TryParse(User.FindFirstValue("sub"), out var userId))
+        {
+            return Unauthorized();
+        }
+
         var member = await db.Members.AsNoTracking().SingleOrDefaultAsync(m => m.Id == userId, ct);
-        if (member is null || string.IsNullOrWhiteSpace(member.UserEmail)) return Unauthorized();
+
+        if (member is null || string.IsNullOrWhiteSpace(member.UserEmail))
+        {
+            return Unauthorized();
+        }
+
         await Connection.OpenAsync(ct);
+
         await using var tx = await Connection.BeginTransactionAsync(ct);
-        await using var cmd = new NpgsqlCommand("update cmepms.orders o set stat='40',upd_date=now() from cmepms.customer c where o.id=@id and o.customer_id=c.id and (@admin or (c.customer_no=@no and lower(c.email)=lower(@email))) and o.stat='30' and o.tracking_number is not null and o.shipped_at is not null and exists(select 1 from cmepms.payment p where p.order_id=o.id and p.payment_status='PAID') returning o.id", Connection, tx);
-        cmd.Parameters.AddWithValue("id", id); cmd.Parameters.AddWithValue("admin", User.IsInRole("admin"));
-        cmd.Parameters.AddWithValue("no", member.UserNo); cmd.Parameters.AddWithValue("email", member.UserEmail);
-        if (await cmd.ExecuteScalarAsync(ct) is null) return Conflict(new { message = "訂單不存在、無權操作或狀態已變更；請重新整理後確認。" });
-        await tx.CommitAsync(ct); return NoContent();
+
+        const string updateSQL = @"
+                                    UPDATE cmepms.orders o
+                                    SET stat = '40',
+                                        upd_date = now()
+                                    FROM cmepms.customer c
+                                    WHERE o.id = @id
+                                      AND o.customer_id = c.id
+                                      AND ( @admin OR ( c.customer_no = @no AND lower(c.email) = lower(@email) ) )
+                                      AND o.stat = '30'
+                                      AND o.tracking_number IS NOT NULL
+                                      AND o.shipped_at IS NOT NULL
+                                      AND EXISTS ( SELECT 1 FROM cmepms.payment p WHERE p.order_id = o.id AND p.payment_status = 'PAID' )
+                                    RETURNING o.id";
+
+        await using var cmd = new NpgsqlCommand(updateSQL, Connection, tx);
+
+        cmd.Parameters.AddWithValue("id", id);
+        cmd.Parameters.AddWithValue("admin", User.IsInRole("admin"));
+        cmd.Parameters.AddWithValue("no", member.UserNo);
+        cmd.Parameters.AddWithValue("email", member.UserEmail);
+
+        if (await cmd.ExecuteScalarAsync(ct) is null)
+        {
+            return Conflict(new { message = "訂單不存在、無權操作或狀態已變更；請重新整理後確認。" });
+        }
+
+        await tx.CommitAsync(ct);
+
+        return NoContent();
     }
 }

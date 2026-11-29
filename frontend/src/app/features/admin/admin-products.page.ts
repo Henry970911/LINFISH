@@ -53,7 +53,7 @@ import { StoreService } from '../../core/services/store.service';
                 >
               </p></span
             ><span>{{ categoryName(product.categorySlug) }}</span
-            ><strong>{{ product.price | currency: 'TWD' : 'NT$' : '1.0-0' }}</strong
+            ><strong>{{ product.price | currency: 'TWD' : 'NT$' : '1.0-2' }}</strong
             ><span [class.low-stock]="product.stock < 10">{{ product.stock }} 件</span
             ><span class="status status--live">● 上架中</span
             ><span class="row-actions"

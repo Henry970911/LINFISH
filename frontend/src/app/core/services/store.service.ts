@@ -14,9 +14,21 @@ export class StoreService {
   private readonly http = inject(HttpClient);
   private readonly inventoryUpdates = inject(InventoryUpdatesService);
   private loadGeneration = 0;
+  private detailGeneration = 0;
+  private cartGeneration = 0;
+  private query: { group?: string; category?: string; q?: string; featuredOnly?: string } = {};
+  private featuredGeneration = 0;
+  private featuredActive = false;
+  private readonly pageSize = 24;
+  readonly hasMore = signal(false);
+  readonly loading = signal(false);
+  readonly counts = signal<{group:string;category:string;count:number}[]>([]);
+  readonly detailProduct = signal<Product | undefined>(undefined);
+  private detailId: string | null = null;
+  private readonly groupCodes: Record<string,string> = { fish: 'FISI', equipment: 'AQUI', food: 'FEEI' };
 
-  readonly categories = computed(() => CATEGORIES.map(category => ({ ...category, itemCount: this.products().filter(p => p.groupSlug === category.slug).length })));
-  readonly catalogFilterGroups = computed(() => CATALOG_FILTER_GROUPS.map(group => ({ ...group, itemCount: this.products().filter(p => p.groupSlug === group.slug).length, options: group.options.map(option => ({ ...option, itemCount: this.products().filter(p => p.groupSlug === group.slug && p.subcategorySlug === option.slug).length })) })));
+  readonly categories = computed(() => CATEGORIES.map(category => ({ ...category, itemCount: this.counts().filter(x => x.group === this.groupCodes[category.slug]).reduce((n,x) => n+x.count,0) })));
+  readonly catalogFilterGroups = computed(() => CATALOG_FILTER_GROUPS.map(group => ({ ...group, itemCount: this.counts().filter(x => x.group === this.groupCodes[group.slug]).reduce((n,x) => n+x.count,0), options: group.options.map((option,index) => ({ ...option, itemCount: this.counts().filter(x => x.group === this.groupCodes[group.slug] && Number(x.category.slice(4)) === index).reduce((n,x) => n+x.count,0) })) })));
   readonly products = signal<Product[]>([]);
   readonly orders = signal<import('../models/store.models').OrderSummary[]>([]);
   readonly cart = signal<CartItem[]>([]);
@@ -25,7 +37,9 @@ export class StoreService {
   // 會員狀態直接連結真實登入 session，不再使用 demo 帳號狀態。
   readonly isMember = this.authService.isAuthenticated;
 
-  readonly featuredProducts = computed(() => this.products().filter((item) => item.featured));
+  readonly featuredProducts = signal<Product[]>([]);
+  readonly featuredLoading = signal(false);
+  readonly featuredError = signal(false);
   readonly newProducts = computed(() => this.products().filter((item) => item.isNew));
   // 2026-11-27：購物車數量不可超過最新可售庫存。
   readonly cartStockValid = computed(() => this.cart().every(item => item.quantity <= item.product.stock));
@@ -38,28 +52,91 @@ export class StoreService {
 
   // 2026-11-27：庫存變更時重讀商品，並同步購物車中規格的庫存數。
   constructor() {
-    effect(() => { if (!this.isMember()) this.clearCart(); void this.loadCatalog(); });
-    this.inventoryUpdates.changes.pipe(takeUntilDestroyed()).subscribe(() => void this.loadCatalog(true));
+    effect(() => { if (!this.isMember()) this.clearCart(); void this.loadCatalog(); void this.loadCounts(); if(this.detailId) void this.loadProduct(this.detailId); if(this.featuredActive) void this.loadFeatured(); });
+    this.inventoryUpdates.changes.pipe(takeUntilDestroyed()).subscribe(() => { void this.loadCatalog(true); void this.loadCounts(); if(this.detailId) void this.loadProduct(this.detailId); if(this.featuredActive) void this.loadFeatured(); void this.refreshCart(); });
   }
 
-  async loadCatalog(background = false): Promise<void> {
+  async loadCounts(): Promise<void> {
+    try { this.counts.set(await firstValueFrom(this.http.get<{group:string;category:string;count:number}[]>(`${environment.apiBaseUrl}/catalog/counts`))); } catch { /* Keep the last known counts. */ }
+  }
+
+  setCatalogFilter(group: string | null, subcategory: string, q: string, featuredOnly = false): void {
+    const code = group ? this.groupCodes[group] : undefined;
+    const index = CATALOG_FILTER_GROUPS.find(x => x.slug === group)?.options.findIndex(x => x.slug === subcategory) ?? -1;
+    this.query = { group: code, category: code && index >= 0 ? code + String(index).padStart(4,'0') : undefined, q: q.trim() || undefined, featuredOnly: featuredOnly ? 'true' : undefined };
+    void this.loadCatalog();
+  }
+
+  async loadCatalog(background = false, append = false): Promise<void> {
+    if (background && this.loading()) return;
     const generation = ++this.loadGeneration;
+    const offset = append ? this.products().length : 0;
+    const count = background ? Math.max(this.pageSize, this.products().length) : this.pageSize;
+    if (!background) this.loading.set(true);
     try {
-      const items = await firstValueFrom(this.http.get<Array<{ id: number; productNo: string; productName: string; description: string; proNo: string; categoryNo: string; categoryName: string; image: string | null; images: string[]; videoUrl: string | null; variationName: string | null; totalStock: number; inventoryUnit: string; skus: NonNullable<Product['skus']> }>>(`${environment.apiBaseUrl}/catalog/products`));
+      const items: Product[] = [];
+      while (items.length <= count) {
+        const limit = Math.min(101, count + 1 - items.length);
+        const batch = await this.fetchProducts({ ...this.query, limit, offset: offset + items.length });
+        if (generation !== this.loadGeneration) return;
+        items.push(...batch);
+        if (batch.length < limit) break;
+      }
       if (generation !== this.loadGeneration) return;
-      const groupMap: Record<string, string> = { FISI: 'fish', AQUI: 'equipment', FEEI: 'food' };
-      this.products.set(items.map(p => { const group = groupMap[p.proNo] ?? ''; const index = Number(p.categoryNo.slice(4)); const option = CATALOG_FILTER_GROUPS.find(g => g.slug === group)?.options[index]; const prices = p.skus.flatMap(s => s.price === null ? [] : [s.price]); return { id: p.id, slug: String(p.id), name: p.productName, categorySlug: group, groupSlug: group, subcategorySlug: option?.slug ?? p.categoryNo, price: prices.length ? Math.min(...prices) : 0, emoji: '🐠', gradient: '#edf5f1', description: p.description, careLevel: '入門', size: '', temperature: '', stock: p.totalStock, inventoryUnit: p.inventoryUnit, image: p.image, images: p.images, videoUrl: p.videoUrl, variationName: p.variationName, skus: p.skus } satisfies Product; }));
-      this.cart.update(items => items.map(item => {
-        const product = this.products().find(p => p.id === item.product.id);
-        const sku = product?.skus?.find(s => s.id === item.product.skuId);
-        return { ...item, product: { ...item.product, stock: sku?.stockQty ?? 0 } };
-      }));
+      this.hasMore.set(items.length > count);
+      const page = items.slice(0, count);
+      this.products.set(append ? [...this.products(), ...page] : page);
       this.catalogError.set('');
-    } catch { if (generation === this.loadGeneration) { if (!background) this.products.set([]); this.catalogError.set('商品資料無法載入，請稍後再試。'); } }
+    } catch { if (generation === this.loadGeneration) { if (!background && !append) this.products.set([]); this.catalogError.set('商品資料無法載入，請稍後再試。'); } }
+    finally { if(generation === this.loadGeneration) this.loading.set(false); }
+  }
+
+  private async fetchProducts(params: Record<string, string | number | undefined>): Promise<Product[]> {
+    const query: Record<string,string> = {};
+    for(const [key,value] of Object.entries(params)) if(value !== undefined) query[key] = String(value);
+    const items = await firstValueFrom(this.http.get<Array<{ id:number;productName:string;description:string;proNo:string;categoryNo:string;image:string|null;images:string[];videoUrl:string|null;variationName:string|null;totalStock:number;inventoryUnit:string;isWeeklyFeatured:boolean;skus:NonNullable<Product['skus']> }>>(`${environment.apiBaseUrl}/catalog/products`, {params:query}));
+    const groupMap: Record<string,string> = {FISI:'fish',AQUI:'equipment',FEEI:'food'};
+    return items.map(p => { const group=groupMap[p.proNo] ?? ''; const option=CATALOG_FILTER_GROUPS.find(g=>g.slug===group)?.options[Number(p.categoryNo.slice(4))]; const prices=p.skus.flatMap(s=>s.price===null?[]:[s.price]); return {id:p.id,slug:String(p.id),name:p.productName,categorySlug:group,groupSlug:group,subcategorySlug:option?.slug ?? p.categoryNo,price:prices.length?Math.min(...prices):0,emoji:'🐠',gradient:'#edf5f1',description:p.description,careLevel:'入門',size:'',temperature:'',stock:p.totalStock,inventoryUnit:p.inventoryUnit,image:p.image,images:p.images,videoUrl:p.videoUrl,variationName:p.variationName,featured:p.isWeeklyFeatured,isNew:p.isWeeklyFeatured,skus:p.skus} satisfies Product; });
+  }
+
+  startFeatured(): void { this.featuredActive = true; void this.loadFeatured(); }
+  stopFeatured(): void { this.featuredActive = false; this.featuredGeneration++; }
+  private async loadFeatured(): Promise<void> {
+    const generation = ++this.featuredGeneration;
+    this.featuredLoading.set(true);
+    try {
+      const all: Product[] = [];
+      for (;;) {
+        const page = await this.fetchProducts({ featuredOnly: 'true', limit: 100, offset: all.length });
+        if (generation !== this.featuredGeneration || !this.featuredActive) return;
+        all.push(...page);
+        if (page.length < 100) break;
+      }
+      this.featuredProducts.set(all);
+      this.featuredError.set(false);
+    } catch { if (generation === this.featuredGeneration) this.featuredError.set(true); }
+    finally { if (generation === this.featuredGeneration) this.featuredLoading.set(false); }
+  }
+
+  async loadProduct(id: string): Promise<void> {
+    this.detailId=id; const generation=++this.detailGeneration;
+    try { const products=await this.fetchProducts({productId:id,limit:1}); if(generation===this.detailGeneration)this.detailProduct.set(products[0]); }
+    catch { if(generation===this.detailGeneration)this.catalogError.set('商品資料無法載入，請稍後再試。'); }
+  }
+  clearProduct(): void { this.detailId=null; this.detailGeneration++; this.detailProduct.set(undefined); }
+  async refreshCart(): Promise<void> {
+    const generation=++this.cartGeneration; const ids=[...new Set(this.cart().map(item=>item.product.id))];
+    if(!ids.length)return;
+    try {
+      const results=await Promise.all(ids.map(id=>this.fetchProducts({productId:id,limit:1})));
+      if(generation!==this.cartGeneration)return;
+      const products=results.flat();
+      this.cart.update(items=>items.map(item=>{const sku=products.find(p=>p.id===item.product.id)?.skus?.find(s=>s.id===item.product.skuId);return {...item,product:{...item.product,stock:sku?.stockQty ?? 0}};}));
+    } catch { this.catalogError.set('商品庫存無法更新，請稍後再試。'); }
   }
 
   productBySlug(slug: string | null): Product | undefined {
-    return this.products().find((item) => item.slug === slug);
+    return this.detailProduct()?.slug === slug ? this.detailProduct() : this.products().find((item) => item.slug === slug);
   }
 
   productsByCategory(categorySlug: string | null): Product[] {

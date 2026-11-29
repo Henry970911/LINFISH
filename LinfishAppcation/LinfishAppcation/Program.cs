@@ -23,7 +23,15 @@ if (isRender)
     builder.WebHost.UseUrls($"http://0.0.0.0:{port}");
 }
 
-builder.Services.AddControllers();
+builder.Services.AddControllers().ConfigureApiBehaviorOptions(options =>
+{
+    options.InvalidModelStateResponseFactory = context =>
+        new Microsoft.AspNetCore.Mvc.BadRequestObjectResult(new
+        {
+            message = "請檢查輸入資料的格式。",
+            traceId = context.HttpContext.TraceIdentifier
+        });
+});
 builder.Services.AddOpenApi();
 
 const string frontendCorsPolicy = "Frontend";
@@ -149,7 +157,8 @@ builder.Services.AddHttpContextAccessor();
 builder.Services.AddSingleton<InventoryNotifications>();
 builder.Services.AddScoped<ProductImageService>();
 builder.Services.AddScoped<StorageCleanupService>();
-builder.Services.AddHostedService<StorageCleanupWorker>();
+if (builder.Configuration.GetValue<bool?>("Images:RunCleanupWorker") ?? true)
+    builder.Services.AddHostedService<StorageCleanupWorker>();
 builder.Services.AddSingleton<JwtTokenService>();
 builder.Services.AddSingleton<RefreshTokenService>();
 builder.Services.AddAuthorization();
@@ -157,13 +166,26 @@ builder.Services.AddAuthorization();
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-    options.AddFixedWindowLimiter("auth", limiter =>
-    {
-        limiter.PermitLimit = 10;
-        limiter.Window = TimeSpan.FromMinutes(1);
-        limiter.QueueLimit = 0;
-        limiter.AutoReplenishment = true;
-    });
+    // 僅使用連線的實際來源位址，不接受用戶端自行提供的代理標頭。
+    // 在反向代理後可能是共用的代理位址，正式環境仍需在邊緣層做來源限流。
+    options.AddPolicy("auth", context => RateLimitPartition.GetFixedWindowLimiter(
+        $"{context.Connection.RemoteIpAddress?.MapToIPv6()}:{context.Request.Path.ToString().TrimEnd('/').ToLowerInvariant()}",
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 10,
+            Window = TimeSpan.FromMinutes(1),
+            QueueLimit = 0,
+            AutoReplenishment = true
+        }));
+    options.AddPolicy("session", context => RateLimitPartition.GetFixedWindowLimiter(
+        $"{context.Connection.RemoteIpAddress?.MapToIPv6()}:{context.Request.Path.ToString().TrimEnd('/').ToLowerInvariant()}",
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 120,
+            Window = TimeSpan.FromMinutes(1),
+            QueueLimit = 0,
+            AutoReplenishment = true
+        }));
 });
 
 // 會員註冊與登入完全由本站 API + cmbase.ogcusr 處理。
@@ -171,7 +193,7 @@ builder.Services.AddRateLimiter(options =>
 
 var app = builder.Build();
 
-if (app.Environment.IsDevelopment())
+if (app.Environment.IsDevelopment() && builder.Configuration.GetValue<bool>("Security:EnableOpenApi"))
 {
     app.MapOpenApi();
 }
@@ -182,9 +204,47 @@ if (!app.Environment.IsDevelopment() && !isRender)
     app.UseHttpsRedirection();
 }
 
+app.Use(async (context, next) =>
+{
+    try { await next(); }
+    catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested) { }
+    catch (Exception ex)
+    {
+        if (context.Response.HasStarted) throw;
+        app.Logger.LogError("Request failed. TraceId: {TraceId}, ErrorType: {ErrorType}", context.TraceIdentifier, ex.GetType().Name);
+        context.Response.Clear();
+        context.Response.StatusCode = ex is BadHttpRequestException badRequest
+            ? badRequest.StatusCode : StatusCodes.Status500InternalServerError;
+        context.Response.Headers.CacheControl = "no-store";
+        context.Response.Headers.XContentTypeOptions = "nosniff";
+        context.Response.Headers.XFrameOptions = "DENY";
+        context.Response.Headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
+        await context.Response.WriteAsJsonAsync(new
+        {
+            message = context.Response.StatusCode >= 500 ? "系統暫時無法處理請求，請稍後再試。" : "請檢查輸入資料。",
+            traceId = context.TraceIdentifier
+        });
+    }
+});
+app.Use(async (context, next) =>
+{
+    context.Response.Headers.XContentTypeOptions = "nosniff";
+    context.Response.Headers.XFrameOptions = "DENY";
+    context.Response.Headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
+    await next();
+});
 app.UseCors(frontendCorsPolicy);
 app.UseRateLimiter();
 app.UseAuthentication();
+app.Use(async (context, next) =>
+{
+    if (context.User.Identity?.IsAuthenticated == true || context.Request.Path.StartsWithSegments("/api/auth"))
+    {
+        context.Response.Headers.CacheControl = "no-store, private";
+        context.Response.Headers.Pragma = "no-cache";
+    }
+    await next();
+});
 app.UseAuthorization();
 
 // Process health only; this endpoint does not query the database.

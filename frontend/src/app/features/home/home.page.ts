@@ -1,4 +1,4 @@
-import { Component, DestroyRef, inject, signal } from '@angular/core';
+import { Component, DestroyRef, ElementRef, ViewChild, effect, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { StoreService } from '../../core/services/store.service';
 import { ProductCardComponent } from '../../shared/components/product-card.component';
@@ -31,15 +31,12 @@ import { ProductCardComponent } from '../../shared/components/product-card.compo
     <section class="benefit-strip">
       <div class="container benefit-grid">
         <div>
-          <span>01</span>
           <p><b>狀態透明</b>每批商品清楚標示尺寸與照護難度</p>
         </div>
         <div>
-          <span>02</span>
           <p><b>細心包裝</b>依季節與路程調整保溫、含氧配置</p>
         </div>
         <div>
-          <span>03</span>
           <p><b>新手友善</b>選購前後都有清楚的飼養建議</p>
         </div>
       </div>
@@ -75,44 +72,53 @@ import { ProductCardComponent } from '../../shared/components/product-card.compo
       </div>
     </section>
 
-    <section class="section section--tinted">
+    <section class="section section--tinted featured-section">
       <div class="container">
         <div class="section-heading">
           <div>
             <span class="eyebrow">CURATED THIS WEEK</span>
             <h2>本週精選</h2>
-            <p>依據狀態、季節與飼養難度挑選的安心選擇。</p>
           </div>
-          <a class="text-link" routerLink="/catalog">完整商品列表 <span>→</span></a>
         </div>
-        <div class="product-grid">
-          @for (product of store.featuredProducts(); track product.id) {
-            <app-product-card [product]="product" />
-          }
+        @if (store.featuredProducts().length) {
+          <div class="featured-carousel" aria-label="本週精選商品">
+            @if (store.featuredProducts().length > 1) {
+              <button class="featured-arrow featured-arrow--previous" type="button" (click)="moveFeatured(-1)" [disabled]="!featuredCanPrevious()" aria-label="查看前面的精選商品">‹</button>
+            }
+            <div #featuredTrack class="featured-track" (scroll)="onFeaturedScroll()">
+              @for (product of store.featuredProducts(); track product.id; let index = $index) {
+                <div class="featured-slide" [class.is-current]="index === featuredIndex() % store.featuredProducts().length"><app-product-card [product]="product" /></div>
+              }
+            </div>
+            @if (store.featuredProducts().length > 1) {
+              <button class="featured-arrow featured-arrow--next" type="button" (click)="moveFeatured(1)" [disabled]="!featuredCanNext()" aria-label="查看後面的精選商品">›</button>
+            }
+          </div>
+        } @else if (store.featuredLoading()) { <p class="featured-empty">精選商品載入中…</p> }
+        @else if (store.featuredError()) { <p class="featured-empty">精選商品暫時無法載入，請稍後再試。</p> }
+        @else { <p class="featured-empty">本週暫無精選商品，歡迎逛逛其他商品。</p> }
+        <div class="featured-footer">
+          <a class="text-link" routerLink="/catalog" [queryParams]="{view:'new'}">查看本週新品 <span>→</span></a>
         </div>
       </div>
     </section>
 
-    <section class="section story-section">
-      <div class="container story-grid">
-        <div class="story-visual">
-          <div class="story-aquarium"><span>🐟</span><span>🌿</span><span>🐠</span></div>
-          <div class="story-card">
-            <b>03</b><span>每一批進貨<br />至少三次狀態確認</span>
+    <section class="store-location" aria-labelledby="store-location-title">
+      <div class="container location-grid">
+        <div class="location-copy">
+          <span class="eyebrow eyebrow--light">VISIT OUR STORE</span>
+          <h2 id="store-location-title">來魚軒走走</h2>
+          <p class="location-intro">來店看看魚兒，聊聊你的水族世界。</p>
+          <div class="location-details">
+            <div class="location-detail"><span class="location-icon" aria-hidden="true">⌖</span><div><b>門市地址</b><p>台中市豐原區圓環東路 730 號</p></div></div>
+            <div class="location-detail"><span class="location-icon" aria-hidden="true">◷</span><div><b>營業時間</b><p>週一至週六　11:00–21:00<br />週日　　　　11:00–18:00</p></div></div>
+            <div class="location-detail"><span class="location-icon location-icon--parking" aria-hidden="true">P</span><div><b>停車資訊</b><p>若無停車位，可於紅綠燈右轉，搜尋「嘟嘟房豐原北陽站」。</p></div></div>
           </div>
+          <a class="location-directions" href="https://www.google.com/maps/dir/?api=1&destination=%E5%8F%B0%E4%B8%AD%E5%B8%82%E8%B1%90%E5%8E%9F%E5%8D%80%E5%9C%93%E7%92%B0%E6%9D%B1%E8%B7%AF730%E8%99%9F" target="_blank" rel="noopener noreferrer">前往 Google 地圖 <span aria-hidden="true">↗</span></a>
         </div>
-        <div class="story-copy">
-          <span class="eyebrow">認識魚軒水族館</span>
-          <h2>不是只把魚賣出去，<br />而是陪牠好好住進新家。</h2>
-          <p>
-            我們相信，好的水族體驗從「理解」開始。每個商品頁都會整理適合水質、溫度、成體尺寸與混養建議，讓你在帶回家之前，就知道該怎麼照顧。
-          </p>
-          <ul>
-            <li><span>✓</span>商品狀態與適養資訊清楚標示</li>
-            <li><span>✓</span>依照魚種與季節選擇包裝方式</li>
-            <li><span>✓</span>到貨後可由客服協助判斷狀態</li>
-          </ul>
-          <a class="btn btn--dark" routerLink="/info/about">認識我們的堅持</a>
+        <div class="location-map">
+          <div class="location-map__header"><span><i></i> 魚軒水族館</span><small>台中・豐原</small></div>
+          <iframe title="魚軒水族館門市地圖" src="https://maps.google.com/maps?q=%E5%8F%B0%E4%B8%AD%E5%B8%82%E8%B1%90%E5%8E%9F%E5%8D%80%E5%9C%93%E7%92%B0%E6%9D%B1%E8%B7%AF730%E8%99%9F&z=16&output=embed" loading="lazy" referrerpolicy="no-referrer-when-downgrade" allowfullscreen></iframe>
         </div>
       </div>
     </section>
@@ -147,22 +153,97 @@ import { ProductCardComponent } from '../../shared/components/product-card.compo
       </div>
     </section>
   `,
+  styles: [`
+    .featured-section { padding: 24px 0; }
+    .featured-section > .container { width: calc(100% - 48px); }
+    .featured-section .section-heading { margin: 0 0 8px 52px; }
+    .featured-carousel { position: relative; padding-inline: 50px; }
+    .featured-track { display: flex; gap: 16px; overflow-x: auto; scroll-snap-type: x mandatory; scroll-behavior: smooth; padding: 10px 2px 12px; scrollbar-width: none; }
+    .featured-track::-webkit-scrollbar { display: none; }
+    .featured-slide { flex: 0 0 clamp(190px, 16vw, 230px); scroll-snap-align: start; min-width: 0; transform: scale(.97); transition: transform .25s; }
+    .featured-slide.is-current { transform: scale(1); }
+    .featured-footer { display: flex; justify-content: flex-end; margin-top: 4px; }
+    .featured-arrow { position: absolute; top: 50%; transform: translateY(-50%); width: 40px; height: 40px; border-radius: 50%; border: 1px solid #bfd0ca; background: #fff; color: #0d4548; font-size: 26px; cursor: pointer; }
+    .featured-arrow--previous { left: 0; }
+    .featured-arrow--next { right: 0; }
+    .featured-arrow:disabled { opacity: .35; cursor: default; }
+    .featured-empty { color: #617a75; }
+    .store-location { padding: 76px 0; color: #f2f8f5; background: #103f40; }
+    .location-grid { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); align-items: center; gap: 72px; }
+    .location-copy h2 { margin: 12px 0; font-size: clamp(34px, 4vw, 48px); font-weight: 600; letter-spacing: -.03em; }
+    .location-intro { margin: 0 0 24px; color: #b5d1ca; line-height: 1.7; }
+    .location-details { border-top: 1px solid #ffffff20; }
+    .location-detail { display: flex; align-items: flex-start; gap: 14px; padding: 16px 0; border-bottom: 1px solid #ffffff20; }
+    .location-icon { flex: 0 0 34px; width: 34px; height: 34px; display: grid; place-items: center; border: 1px solid #6ca39759; border-radius: 10px; color: #95d2b7; background: #ffffff09; font-size: 20px; line-height: 1; }
+    .location-icon--parking { font-size: 14px; font-weight: 800; }
+    .location-detail b { display: block; margin-bottom: 4px; color: #f3faf6; font-size: 13px; }
+    .location-detail p { margin: 0; color: #c2d8d2; font-size: 14px; line-height: 1.7; }
+    .location-directions { display: inline-flex; align-items: center; gap: 18px; margin-top: 24px; padding: 12px 17px; border: 1px solid #a1c5b7; border-radius: 9px; color: #f7fcf9; font-weight: 700; font-size: 13px; transition: background .2s; }
+    .location-directions:hover { background: #ffffff18; }
+    .location-map { overflow: hidden; border: 1px solid #ffffff27; border-radius: 16px; background: #0c3435; box-shadow: 0 18px 45px #052b2d42; }
+    .location-map__header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 15px 18px; font-size: 12px; font-weight: 700; }
+    .location-map__header span { display: inline-flex; align-items: center; gap: 8px; }
+    .location-map__header i { width: 7px; height: 7px; border-radius: 50%; background: #68d59b; }
+    .location-map__header small { color: #9abdb3; font-weight: 400; }
+    .location-map iframe { display: block; width: 100%; height: 390px; border: 0; background: #e4ebe7; }
+    @media (max-width: 800px) { .store-location { padding: 55px 0; } .location-grid { grid-template-columns: 1fr; gap: 30px; } .location-map iframe { height: 320px; } }
+    @media (max-width: 600px) { .featured-section { padding: 20px 0; } .featured-section > .container { width: calc(100% - 28px); } .featured-section .section-heading { margin-left: 36px; } .featured-carousel { padding-inline: 34px; } .featured-arrow { width: 30px; height: 30px; font-size: 20px; } .featured-slide { flex-basis: max(135px, calc((100% - 16px) / 2)); } }
+    @media (prefers-reduced-motion: reduce) { .featured-track { scroll-behavior: auto; } .featured-slide { transition: none; } }
+  `],
 })
 export class HomePageComponent {
   readonly store = inject(StoreService);
   readonly slides = Array.from({ length: 5 }, (_, index) => `/images/lobby/Lobby_${index + 1}.jpg`);
   readonly activeSlide = signal(0);
+  readonly featuredIndex = signal(0);
+  private featuredTrack?: ElementRef<HTMLElement>;
+  private featuredObserver?: ResizeObserver;
+  @ViewChild('featuredTrack') set track(value: ElementRef<HTMLElement> | undefined) {
+    this.featuredObserver?.disconnect();
+    this.featuredTrack = value;
+    if (value) {
+      if (typeof ResizeObserver !== 'undefined') {
+        this.featuredObserver = new ResizeObserver(() => this.onFeaturedScroll());
+        this.featuredObserver.observe(value.nativeElement);
+      }
+      requestAnimationFrame(() => this.onFeaturedScroll());
+    }
+  }
+  readonly featuredCanPrevious = signal(false);
+  readonly featuredCanNext = signal(false);
   private timer?: ReturnType<typeof setInterval>;
   private readonly reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
   constructor() {
     this.resume();
-    inject(DestroyRef).onDestroy(() => this.pause());
+    this.store.startFeatured();
+    effect(() => { this.store.featuredProducts(); requestAnimationFrame(() => this.onFeaturedScroll()); });
+    inject(DestroyRef).onDestroy(() => { this.pause(); this.featuredObserver?.disconnect(); this.store.stopFeatured(); });
   }
   move(offset: number): void { this.activeSlide.update(index => (index + offset + this.slides.length) % this.slides.length); }
   pause(): void { clearInterval(this.timer); this.timer = undefined; }
   resume(): void { if (!this.timer && !this.reducedMotion.matches) this.timer = setInterval(() => this.move(1), 5000); }
   onFocusOut(event: FocusEvent): void {
     if (!(event.currentTarget as HTMLElement).contains(event.relatedTarget as Node | null)) this.resume();
+  }
+  moveFeatured(offset: number): void {
+    const track = this.featuredTrack?.nativeElement;
+    const slide = track?.firstElementChild as HTMLElement | null;
+    if (!track || !slide) return;
+    const gap = parseFloat(getComputedStyle(track).columnGap) || 0;
+    track.scrollBy({ left: offset * (slide.offsetWidth + gap), behavior: this.reducedMotion.matches ? 'auto' : 'smooth' });
+  }
+  onFeaturedScroll(): void {
+    const track = this.featuredTrack?.nativeElement;
+    if (!track?.children.length) return;
+    this.featuredCanPrevious.set(track.scrollLeft > 1);
+    this.featuredCanNext.set(track.scrollLeft + track.clientWidth < track.scrollWidth - 1);
+    const center = track.getBoundingClientRect().left + track.clientWidth / 2;
+    let nearest = 0; let distance = Infinity;
+    Array.from(track.children).forEach((element, index) => {
+      const box = element.getBoundingClientRect(); const next = Math.abs(box.left + box.width / 2 - center);
+      if (next < distance) { distance = next; nearest = index; }
+    });
+    this.featuredIndex.set(nearest);
   }
 }

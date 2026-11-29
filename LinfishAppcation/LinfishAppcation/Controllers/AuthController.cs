@@ -14,7 +14,6 @@ namespace LinfishAppcation.Controllers;
 
 [ApiController]
 [Route("api/auth")]
-[EnableRateLimiting("auth")]
 public sealed class AuthController(
     AppDbContext dbContext,
     IPasswordHasher<Member> passwordHasher,
@@ -25,7 +24,7 @@ public sealed class AuthController(
 {
     private readonly AuthOptions auth = authOptions.Value;
 
-    [HttpPost("register")]
+    [HttpPost("register"), EnableRateLimiting("auth"), RequestSizeLimit(8192)]
     public async Task<ActionResult<RegisterResponse>> Register(
         RegisterRequest request,
         CancellationToken cancellationToken)
@@ -42,7 +41,7 @@ public sealed class AuthController(
             });
         }
 
-        if (!MailAddress.TryCreate(email, out _))
+        if (email.Length > 320 || !MailAddress.TryCreate(email, out _))
         {
             return BadRequest(new
             {
@@ -121,15 +120,15 @@ public sealed class AuthController(
             ToDto(member)));
     }
 
-    [HttpPost("login")]
+    [HttpPost("login"), EnableRateLimiting("auth"), RequestSizeLimit(8192)]
     public async Task<ActionResult<AuthResponse>> Login(
         LoginRequest request,
         CancellationToken cancellationToken)
     {
         var email = NormalizeEmail(request.Email);
 
-        if (string.IsNullOrWhiteSpace(email)
-            || string.IsNullOrEmpty(request.Password))
+        if (string.IsNullOrWhiteSpace(email) || email.Length > 320
+            || string.IsNullOrEmpty(request.Password) || request.Password.Length > 128)
         {
             return Unauthorized(InvalidCredentials());
         }
@@ -182,11 +181,11 @@ public sealed class AuthController(
         dbContext.AuthSessions.Add(session);
         await dbContext.SaveChangesAsync(cancellationToken);
 
-        WriteRefreshCookie(refreshToken.CookieValue, session.AbsoluteExpiresAt);
+        WriteRefreshCookie(refreshToken.CookieValue);
         return Ok(CreateAuthResponse(member, session));
     }
 
-    [HttpPost("refresh")]
+    [HttpPost("refresh"), EnableRateLimiting("session")]
     public async Task<ActionResult<AuthResponse>> Refresh(
         CancellationToken cancellationToken)
     {
@@ -239,11 +238,11 @@ public sealed class AuthController(
 
         await dbContext.SaveChangesAsync(cancellationToken);
 
-        WriteRefreshCookie(rotatedToken.CookieValue, session.AbsoluteExpiresAt);
+        WriteRefreshCookie(rotatedToken.CookieValue);
         return Ok(CreateAuthResponse(session.Member, session));
     }
 
-    [HttpPost("logout")]
+    [HttpPost("logout"), EnableRateLimiting("session")]
     public async Task<IActionResult> Logout(CancellationToken cancellationToken)
     {
         var cookieValue = Request.Cookies[auth.RefreshCookieName];
@@ -253,7 +252,8 @@ public sealed class AuthController(
             var session = await dbContext.AuthSessions
                 .SingleOrDefaultAsync(item => item.Id == sessionId, cancellationToken);
 
-            if (session is not null && session.RevokedAt is null)
+            if (session is not null && session.RevokedAt is null
+                && cookieValue is not null && refreshTokenService.Verify(cookieValue, session.RefreshTokenHash))
             {
                 // 後端撤銷是正式登出的關鍵，不能只刪除前端資料。
                 session.RevokedAt = DateTime.UtcNow;
@@ -275,34 +275,32 @@ public sealed class AuthController(
             token.AccessToken,
             token.ExpiresAt,
             session.AbsoluteExpiresAt,
+            auth.IdleTimeoutMinutes,
             ToDto(member));
     }
 
-    private void WriteRefreshCookie(
-        string cookieValue,
-        DateTime absoluteExpiresAt)
+    private void WriteRefreshCookie(string cookieValue)
     {
         Response.Cookies.Append(
             auth.RefreshCookieName,
             cookieValue,
-            CreateCookieOptions(absoluteExpiresAt));
+            CreateCookieOptions());
     }
 
     private void ClearRefreshCookie()
     {
         Response.Cookies.Delete(
             auth.RefreshCookieName,
-            CreateCookieOptions(DateTime.UtcNow.AddDays(-1)));
+            CreateCookieOptions());
     }
 
-    private CookieOptions CreateCookieOptions(DateTime expiresAt) => new()
+    private CookieOptions CreateCookieOptions() => new()
     {
         HttpOnly = true,
         // localhost 開發使用 HTTP；正式環境強制 Secure，只能經由 HTTPS 傳送。
         Secure = !environment.IsDevelopment(),
         SameSite = SameSiteMode.Strict,
         Path = "/api/auth",
-        Expires = new DateTimeOffset(expiresAt),
         IsEssential = true
     };
 

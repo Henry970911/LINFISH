@@ -39,7 +39,7 @@ import { StoreService } from '../../core/services/store.service';
                     <small>{{ item.product.skuName }}</small>@if(item.quantity > item.product.stock){<small role="alert">庫存已變更，剩餘 {{ item.product.stock }} 組，請調整數量。</small>}<a
                       [routerLink]="['/product', item.product.slug]"
                       >{{ item.product.name }}</a
-                    ><b>{{ item.product.price | currency: 'TWD' : 'NT$' : '1.0-0' }}</b
+                    ><b>{{ item.product.price | currency: 'TWD' : 'NT$' : '1.0-2' }}</b
                     ><button type="button" (click)="store.removeFromCart(item.product.skuId!)">
                       移除
                     </button>
@@ -60,7 +60,7 @@ import { StoreService } from '../../core/services/store.service';
                     </button>
                   </div>
                   <strong>{{
-                    item.product.price * item.quantity | currency: 'TWD' : 'NT$' : '1.0-0'
+                    item.product.price * item.quantity | currency: 'TWD' : 'NT$' : '1.0-2'
                   }}</strong>
                 </article>
               }
@@ -71,11 +71,9 @@ import { StoreService } from '../../core/services/store.service';
               <h2>訂單摘要</h2>
               <div>
                 <span>商品小計</span
-                ><b>{{ store.cartSubtotal() | currency: 'TWD' : 'NT$' : '1.0-0' }}</b>
+                ><b>{{ store.cartSubtotal() | currency: 'TWD' : 'NT$' : '1.0-2' }}</b>
               </div>
-              <p>運費與稅額將依商品規格與配送方式在結帳時計算。</p>
-              @if(store.cartStockValid()){<a class="btn btn--coral btn--block" routerLink="/checkout">前往結帳</a>} @else {<p role="alert">商品庫存已變更，請先調整購物車。</p>}<span
-              ><small class="secure-note">🔒 下一步填寫收件與付款資料</small></span>
+              @if(store.cartStockValid()){<button type="button" class="btn btn--coral btn--block" (click)="checkoutDialog.showModal()">前往結帳</button>} @else {<p role="alert">商品庫存已變更，請先調整購物車。</p>}
             </aside>
           </div>
         } @else {
@@ -88,7 +86,23 @@ import { StoreService } from '../../core/services/store.service';
         }
       </div>
     </section>
+    <dialog #checkoutDialog class="checkout-dialog" aria-labelledby="checkout-dialog-title" aria-describedby="checkout-dialog-description">
+      <h2 id="checkout-dialog-title">確認前往結帳</h2>
+      <p id="checkout-dialog-description">運費與稅額將依商品規格與配送方式在結帳時計算。</p>
+      <p>🔒 下一步填寫收件與付款資料</p>
+      <div class="checkout-dialog__buttons">
+        <button type="button" class="btn btn--dark" (click)="checkoutDialog.close()">取消</button>
+        <button type="button" class="btn btn--coral" [disabled]="!store.cart().length || !store.cartStockValid()" (click)="checkoutDialog.close()" routerLink="/checkout">確認</button>
+      </div>
+    </dialog>
   `,
+  styles: [`
+    .checkout-dialog { border: 0; border-radius: 20px; padding: 32px; width: min(440px, calc(100% - 32px)); color: #173b3c; box-shadow: 0 24px 70px #17231e40; }
+    .checkout-dialog::backdrop { background: #17231e99; backdrop-filter: blur(4px); }
+    .checkout-dialog h2 { margin: 0 0 16px; }
+    .checkout-dialog p { line-height: 1.6; }
+    .checkout-dialog__buttons { display: flex; justify-content: flex-end; gap: 12px; margin-top: 24px; }
+  `],
 })
 export class CartPageComponent {
   readonly store = inject(StoreService);

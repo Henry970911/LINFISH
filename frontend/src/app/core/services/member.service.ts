@@ -24,4 +24,8 @@ export class MemberService {
       this.http.get<MemberProfile>(`${environment.apiBaseUrl}/members/me`),
     );
   }
+
+  async updateMe(name: string, phone: string): Promise<MemberProfile> {
+    return firstValueFrom(this.http.put<MemberProfile>(`${environment.apiBaseUrl}/members/me`, { name, phone }));
+  }
 }

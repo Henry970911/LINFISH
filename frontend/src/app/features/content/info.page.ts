@@ -13,7 +13,6 @@ import { DeliveryNoticeComponent } from '../../shared/components/delivery-notice
           <h1>{{ title }}</h1>
           <p>{{ intro }}</p>
         </div>
-        <span class="info-symbol">{{ symbol }}</span>
       </div>
     </section>
     <section class="section">
@@ -37,15 +36,15 @@ import { DeliveryNoticeComponent } from '../../shared/components/delivery-notice
             <h3>我們在意的三件事</h3>
             <div class="value-grid">
               <div>
-                <span>01</span><b>透明</b>
+                <b>透明</b>
                 <p>尺寸、難度、庫存與照護條件清楚呈現。</p>
               </div>
               <div>
-                <span>02</span><b>穩定</b>
+                <b>穩定</b>
                 <p>經過觀察再上架，依季節安排出貨。</p>
               </div>
               <div>
-                <span>03</span><b>陪伴</b>
+                <b>陪伴</b>
                 <p>到貨不是結束，有問題都能找到人。</p>
               </div>
             </div>
@@ -102,6 +101,11 @@ import { DeliveryNoticeComponent } from '../../shared/components/delivery-notice
         </article>
       </div>
     </section>`,
+  styles: [`
+    .page-hero--info > .container { padding-block: 32px; }
+    .page-hero--info h1 { margin: 12px 0; font-size: clamp(36px, 5vw, 64px); line-height: 1.2; letter-spacing: normal; }
+    .page-hero--info p { line-height: 1.6; }
+  `],
 })
 export class InfoPageComponent {
   private readonly data = inject(ActivatedRoute).snapshot.data;
@@ -109,5 +113,4 @@ export class InfoPageComponent {
   readonly title = this.data['title'];
   readonly eyebrow = this.data['eyebrow'];
   readonly intro = this.data['intro'];
-  readonly symbol = this.data['symbol'];
 }

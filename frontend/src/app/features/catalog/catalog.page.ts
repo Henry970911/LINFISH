@@ -16,9 +16,6 @@ import { ProductCardComponent } from '../../shared/components/product-card.compo
           <h1>{{ pageTitle() }}</h1>
           <p>{{ pageDescription() }}</p>
         </div>
-        <span class="page-hero__number">{{
-          filteredProducts().length.toString().padStart(2, '0')
-        }}</span>
       </div>
     </section>
 
@@ -32,7 +29,7 @@ import { ProductCardComponent } from '../../shared/components/product-card.compo
             (click)="selectAllProducts()"
           >
             <span>全部商品</span>
-            <small>{{ store.products().length }}</small>
+            @if (!newOnly()) {<small>{{ totalProducts() }}</small>}
           </button>
 
           @for (group of store.catalogFilterGroups(); track group.slug) {
@@ -62,7 +59,7 @@ import { ProductCardComponent } from '../../shared/components/product-card.compo
                     (click)="selectSubcategory(group.slug, 'all')"
                   >
                     <span class="filter-check"></span>
-                    <span>全部 ({{ group.itemCount }})</span>
+                    <span>全部 @if (!newOnly()) {({{ group.itemCount }})}</span>
                   </button>
 
                   @for (option of group.options; track option.slug) {
@@ -75,7 +72,7 @@ import { ProductCardComponent } from '../../shared/components/product-card.compo
                       (click)="selectSubcategory(group.slug, option.slug)"
                     >
                       <span class="filter-check"></span>
-                      <span>{{ option.name }} ({{ option.itemCount }})</span>
+                      <span>{{ option.name }} @if (!newOnly()) {({{ option.itemCount }})}</span>
                     </button>
                   }
                 </div>
@@ -95,7 +92,7 @@ import { ProductCardComponent } from '../../shared/components/product-card.compo
       <section class="catalog-main">
         <div class="catalog-toolbar">
           <p>
-            顯示 <b>{{ filteredProducts().length }}</b> 件商品
+            已顯示 <b>{{ filteredProducts().length }}</b> 件商品
             @if (keyword()) {
               · 搜尋「{{ keyword() }}」
             }
@@ -116,6 +113,13 @@ import { ProductCardComponent } from '../../shared/components/product-card.compo
               <app-product-card [product]="product" />
             }
           </div>
+          @if (store.hasMore()) {
+            <button class="btn btn--dark" type="button" [disabled]="store.loading()" (click)="store.loadCatalog(false, true)">{{ store.loading() ? '載入中…' : '載入更多商品' }}</button>
+          }
+        } @else if (store.loading()) {
+          <p>商品資料載入中…</p>
+        } @else if (store.catalogError()) {
+          <div class="empty-state"><p role="alert">{{ store.catalogError() }}</p><button class="btn btn--dark" type="button" (click)="store.loadCatalog()">重新載入</button></div>
         } @else {
           <div class="empty-state">
             <span>⌕</span>
@@ -139,6 +143,7 @@ export class CatalogPageComponent {
   readonly selectedSubcategory = signal('all');
   readonly keyword = signal('');
   readonly newOnly = signal(false);
+  readonly totalProducts = computed(() => this.store.counts().reduce((n, item) => n + item.count, 0));
 
   readonly filteredProducts = computed(() => {
     const term = this.keyword().toLowerCase();
@@ -188,6 +193,7 @@ export class CatalogPageComponent {
       this.expandedGroup.set(group);
       this.keyword.set(params.get('q') ?? '');
       this.newOnly.set(params.get('view') === 'new');
+      this.store.setCatalogFilter(group, group ? subcategory : 'all', params.get('q') ?? '', params.get('view') === 'new');
     });
   }
 

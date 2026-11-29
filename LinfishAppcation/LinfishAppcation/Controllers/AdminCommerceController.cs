@@ -12,11 +12,12 @@ namespace LinfishAppcation.Controllers;
 [Route("api/admin/commerce")]
 [Authorize(Roles = "admin")]
 // 2026-11-27：商品訂單關聯改以 stat 判斷是否取消。
-public sealed class AdminCommerceController(AppDbContext db, ProductImageService imageService) : ControllerBase
+public sealed class AdminCommerceController(AppDbContext db, ProductImageService imageService, InventoryNotifications notifications) : ControllerBase
 {
     private NpgsqlConnection Connection => (NpgsqlConnection)db.Database.GetDbConnection();
     private static string NewProductNo() => $"{TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTimeOffset.UtcNow, "Asia/Taipei").Year}{RandomNumberGenerator.GetInt32(100_000_000):D8}";
-    public sealed record ProductInput(string? ProductNo, long CategoryId, string? ProductName, string? Description, string? Status, string? VideoUrl, string? VariationName, string? VariationMode);
+    public sealed record ProductInput(string? ProductNo, long CategoryId, string? ProductName, string? Description, string? Status, string? VideoUrl, string? VariationName, string? VariationMode, bool? IsWeeklyFeatured);
+    public sealed record WeeklyFeaturedInput(bool IsWeeklyFeatured);
     public sealed record SkuInput(string? SkuNo, string? SkuName, decimal Price, int StockQty, bool IsActive, int? ExpectedStockQty, decimal? OriginalPrice, string? Barcode, string? ImageKey, long? TaxTypeId, string? TemperatureZone, long[]? ShippingMethodIds);
     public sealed record ImageInput(string? ObjectKey, string? AltText, int SortOrder, bool IsMain);
     public sealed record ProductStatusInput(string? Status);
@@ -63,7 +64,7 @@ public sealed class AdminCommerceController(AppDbContext db, ProductImageService
         await using var cmd = new NpgsqlCommand("""
             select p.id,p.product_no,p.category_id,p.product_name,p.description,p.status,c.category_name,c.pro_no,
                    (select i.object_key from cmepms.product_image i where i.product_id=p.id order by i.is_main desc,i.sort_order,i.id limit 1),
-                   s.minimum_price,s.maximum_price,(select coalesce(sum(pi.stock_qty),0) from cmepms.product_inventory pi where pi.product_id=p.id),p.video_url,p.variation_name,p.variation_mode,p.uses_shared_inventory
+                   s.minimum_price,s.maximum_price,(select coalesce(sum(pi.stock_qty),0) from cmepms.product_inventory pi where pi.product_id=p.id),p.video_url,p.variation_name,p.variation_mode,p.uses_shared_inventory,p.is_weekly_featured
             from cmepms.product p join cmepms.product_category c on c.id=p.category_id            left join lateral (select min(price) minimum_price,max(price) maximum_price from cmepms.product_sku where product_id=p.id and is_active) s on true
             where not p.is_deleted order by p.id desc
             """, Connection);
@@ -72,9 +73,21 @@ public sealed class AdminCommerceController(AppDbContext db, ProductImageService
 
         var items = new List<object>();
 
-        while (await reader.ReadAsync(ct)) items.Add(new { id = reader.GetInt64(0), productNo = reader.GetString(1), categoryId = reader.GetInt64(2), productName = reader.GetString(3), description = reader.IsDBNull(4) ? null : reader.GetString(4), status = reader.GetString(5), categoryName = reader.GetString(6), proNo = reader.GetString(7), image = reader.IsDBNull(8) ? null : imageService.ResolveUrl(reader.GetString(8)), minimumPrice = reader.IsDBNull(9) ? (decimal?)null : reader.GetDecimal(9), maximumPrice = reader.IsDBNull(10) ? (decimal?)null : reader.GetDecimal(10), stock = reader.GetInt64(11), videoUrl = reader.IsDBNull(12) ? null : reader.GetString(12), variationName = reader.IsDBNull(13) ? null : reader.GetString(13), variationMode = reader.GetString(14), usesSharedInventory = reader.GetBoolean(15) });
+        while (await reader.ReadAsync(ct)) items.Add(new { id = reader.GetInt64(0), productNo = reader.GetString(1), categoryId = reader.GetInt64(2), productName = reader.GetString(3), description = reader.IsDBNull(4) ? null : reader.GetString(4), status = reader.GetString(5), categoryName = reader.GetString(6), proNo = reader.GetString(7), image = reader.IsDBNull(8) ? null : imageService.ResolveUrl(reader.GetString(8)), minimumPrice = reader.IsDBNull(9) ? (decimal?)null : reader.GetDecimal(9), maximumPrice = reader.IsDBNull(10) ? (decimal?)null : reader.GetDecimal(10), stock = reader.GetInt64(11), videoUrl = reader.IsDBNull(12) ? null : reader.GetString(12), variationName = reader.IsDBNull(13) ? null : reader.GetString(13), variationMode = reader.GetString(14), usesSharedInventory = reader.GetBoolean(15), isWeeklyFeatured = reader.GetBoolean(16) });
 
         return Ok(items);
+    }
+
+    [HttpPatch("products/{id:long}/weekly-featured")]
+    public async Task<IActionResult> SetWeeklyFeatured(long id, WeeklyFeaturedInput input, CancellationToken ct)
+    {
+        await Connection.OpenAsync(ct);
+        await using var cmd = new NpgsqlCommand("update cmepms.product set is_weekly_featured=@enabled,upd_date=now() where id=@id and not is_deleted returning id", Connection);
+        cmd.Parameters.AddWithValue("id", id);
+        cmd.Parameters.AddWithValue("enabled", input.IsWeeklyFeatured);
+        if (await cmd.ExecuteScalarAsync(ct) is null) return NotFound();
+        notifications.Publish();
+        return NoContent();
     }
 
     [HttpPost("products")]
@@ -116,8 +129,8 @@ public sealed class AdminCommerceController(AppDbContext db, ProductImageService
         if (input.Status == "ACTIVE" && (!id.HasValue || !await CanPublish(id.Value, tx, ct))) return Conflict(new { message = "請先設定至少一個啟用規格，並為每個啟用規格選擇有效稅別及可用物流，才能上架。" });
 
         var sql = id is null
-            ? "insert into cmepms.product(product_no,category_id,product_name,description,status,video_url,variation_name,variation_mode) select @no,c.id,@name,@description,@status,@video,@variation,@mode from cmepms.product_category c where c.id=@category and c.is_active returning id"
-            : "update cmepms.product p set category_id=@category,product_name=@name,description=@description,status=@status,video_url=@video,variation_name=@variation,variation_mode=@mode,upd_date=now() where p.id=@id and exists(select 1 from cmepms.product_category c where c.id=@category and c.is_active) returning p.id";
+            ? "insert into cmepms.product(product_no,category_id,product_name,description,status,video_url,variation_name,variation_mode,is_weekly_featured) select @no,c.id,@name,@description,@status,@video,@variation,@mode,coalesce(@featured,false) from cmepms.product_category c where c.id=@category and c.is_active returning id"
+            : "update cmepms.product p set category_id=@category,product_name=@name,description=@description,status=@status,video_url=@video,variation_name=@variation,variation_mode=@mode,is_weekly_featured=coalesce(@featured,p.is_weekly_featured),upd_date=now() where p.id=@id and exists(select 1 from cmepms.product_category c where c.id=@category and c.is_active) returning p.id";
 
         await using var cmd = new NpgsqlCommand(sql, Connection, tx);
 
@@ -129,6 +142,7 @@ public sealed class AdminCommerceController(AppDbContext db, ProductImageService
         cmd.Parameters.Add("video", NpgsqlTypes.NpgsqlDbType.Varchar).Value = string.IsNullOrEmpty(video) ? DBNull.Value : video;
         cmd.Parameters.Add("variation", NpgsqlTypes.NpgsqlDbType.Varchar).Value = string.IsNullOrWhiteSpace(input.VariationName) ? DBNull.Value : input.VariationName.Trim();
         cmd.Parameters.AddWithValue("mode", mode);
+        cmd.Parameters.Add("featured", NpgsqlTypes.NpgsqlDbType.Boolean).Value = (object?)input.IsWeeklyFeatured ?? DBNull.Value;
 
         if (id.HasValue) cmd.Parameters.AddWithValue("id", id.Value);
 
@@ -136,7 +150,7 @@ public sealed class AdminCommerceController(AppDbContext db, ProductImageService
         {
             var result = await cmd.ExecuteScalarAsync(ct);
 
-            if (result is null) return BadRequest(new { message = "商品不存在或分類未啟用。" }); await tx.CommitAsync(ct); return Ok(new { id = (long)result });
+            if (result is null) return BadRequest(new { message = "商品不存在或分類未啟用。" }); await tx.CommitAsync(ct); notifications.Publish(); return Ok(new { id = (long)result });
         }
 
         catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.UniqueViolation)
@@ -159,11 +173,12 @@ public sealed class AdminCommerceController(AppDbContext db, ProductImageService
                 if (item.TaxTypeId.HasValue) { await using var tax = new NpgsqlCommand("select exists(select 1 from cmepms.tax_type where id=@id and is_active)", Connection, tx); tax.Parameters.AddWithValue("id", item.TaxTypeId.Value); if (!(bool)(await tax.ExecuteScalarAsync(ct))!) return BadRequest(new { message = "稅別不存在或已停用。" }); }
                 var ids = item.ShippingMethodIds ?? []; if (ids.Length > 0) { await using var methods = new NpgsqlCommand("select count(*) from cmepms.shipping_method where id=any(@ids) and temperature_zone=@zone and is_active", Connection, tx); methods.Parameters.AddWithValue("ids", ids); methods.Parameters.AddWithValue("zone", item.TemperatureZone!); if ((long)(await methods.ExecuteScalarAsync(ct))! != ids.Length) return BadRequest(new { message = "物流未啟用或配送溫層不相符。" }); }
             }
-            await using var product = new NpgsqlCommand("insert into cmepms.product(product_no,category_id,product_name,description,status,video_url,variation_name,variation_mode) select @no,c.id,@name,@description,'DRAFT',@video,@variation,@mode from cmepms.product_category c where c.id=@category and c.is_active returning id", Connection, tx);
+            await using var product = new NpgsqlCommand("insert into cmepms.product(product_no,category_id,product_name,description,status,video_url,variation_name,variation_mode,is_weekly_featured) select @no,c.id,@name,@description,'DRAFT',@video,@variation,@mode,@featured from cmepms.product_category c where c.id=@category and c.is_active returning id", Connection, tx);
+            product.Parameters.AddWithValue("featured", p.IsWeeklyFeatured ?? false);
             product.Parameters.AddWithValue("no", NewProductNo()); product.Parameters.AddWithValue("category", p.CategoryId); product.Parameters.AddWithValue("name", name); product.Parameters.AddWithValue("description", p.Description.Trim()); product.Parameters.Add("video", NpgsqlTypes.NpgsqlDbType.Varchar).Value = string.IsNullOrEmpty(video) ? DBNull.Value : video; product.Parameters.Add("variation", NpgsqlTypes.NpgsqlDbType.Varchar).Value = string.IsNullOrWhiteSpace(p.VariationName) ? DBNull.Value : p.VariationName.Trim(); product.Parameters.AddWithValue("mode", mode);
             var productValue = await product.ExecuteScalarAsync(ct); if (productValue is null) return BadRequest(new { message = "選擇的商品分類不存在或已停用。" }); var productId = (long)productValue; var skuIds = new List<long>();
             foreach (var item in items) { await using var add = new NpgsqlCommand("insert into cmepms.product_sku(product_id,sku_no,sku_name,price,stock_qty,is_active,original_price,barcode,tax_type_id,temperature_zone) values(@product,@no,@name,@price,@stock,@active,@original,@barcode,@tax,@zone) returning id", Connection, tx); add.Parameters.AddWithValue("product", productId); add.Parameters.AddWithValue("no", "S" + Guid.NewGuid().ToString("N").ToUpperInvariant()); add.Parameters.AddWithValue("name", item.SkuName!.Trim()); add.Parameters.AddWithValue("price", item.Price); add.Parameters.AddWithValue("stock", item.StockQty); add.Parameters.AddWithValue("active", item.IsActive); add.Parameters.Add("original", NpgsqlTypes.NpgsqlDbType.Numeric).Value = (object?)item.OriginalPrice ?? DBNull.Value; add.Parameters.Add("barcode", NpgsqlTypes.NpgsqlDbType.Varchar).Value = string.IsNullOrWhiteSpace(item.Barcode) ? DBNull.Value : item.Barcode.Trim(); add.Parameters.Add("tax", NpgsqlTypes.NpgsqlDbType.Bigint).Value = (object?)item.TaxTypeId ?? DBNull.Value; add.Parameters.AddWithValue("zone", item.TemperatureZone!); var sku = (long)(await add.ExecuteScalarAsync(ct))!; skuIds.Add(sku); foreach (var shippingId in item.ShippingMethodIds ?? []) { await using var link = new NpgsqlCommand("insert into cmepms.sku_shipping_method(sku_id,shipping_method_id) values(@sku,@shipping)", Connection, tx); link.Parameters.AddWithValue("sku", sku); link.Parameters.AddWithValue("shipping", shippingId); await link.ExecuteNonQueryAsync(ct); } }
-            await tx.CommitAsync(ct); return Ok(new { id = productId, skuIds });
+            await tx.CommitAsync(ct); notifications.Publish(); return Ok(new { id = productId, skuIds });
         }
         catch (PostgresException e) when (e.SqlState is PostgresErrorCodes.UniqueViolation or PostgresErrorCodes.ForeignKeyViolation) { return Conflict(new { message = "商品或規格資料發生衝突，請重新整理後重試。" }); }
     }
@@ -184,9 +199,9 @@ public sealed class AdminCommerceController(AppDbContext db, ProductImageService
         await using (var update = new NpgsqlCommand("update cmepms.product_sku set price=@price,original_price=@original,stock_qty=@stock,is_active=@active,barcode=@barcode,tax_type_id=@tax,temperature_zone=@zone,upd_date=now() where id=@sku and product_id=@product", Connection, tx)) { update.Parameters.AddWithValue("price", s.Price); update.Parameters.Add("original", NpgsqlTypes.NpgsqlDbType.Numeric).Value = (object?)s.OriginalPrice ?? DBNull.Value; update.Parameters.AddWithValue("stock", s.StockQty); update.Parameters.AddWithValue("active", s.IsActive); update.Parameters.Add("barcode", NpgsqlTypes.NpgsqlDbType.Varchar).Value = string.IsNullOrWhiteSpace(s.Barcode) ? DBNull.Value : s.Barcode.Trim(); update.Parameters.Add("tax", NpgsqlTypes.NpgsqlDbType.Bigint).Value = (object?)s.TaxTypeId ?? DBNull.Value; update.Parameters.AddWithValue("zone", zone); update.Parameters.AddWithValue("sku", input.SkuId); update.Parameters.AddWithValue("product", id); await update.ExecuteNonQueryAsync(ct); }
         await using (var clear = new NpgsqlCommand("delete from cmepms.sku_shipping_method where sku_id=@id", Connection, tx)) { clear.Parameters.AddWithValue("id", input.SkuId); await clear.ExecuteNonQueryAsync(ct); }
         foreach (var shippingId in ids) { await using var link = new NpgsqlCommand("insert into cmepms.sku_shipping_method(sku_id,shipping_method_id) values(@sku,@shipping)", Connection, tx); link.Parameters.AddWithValue("sku", input.SkuId); link.Parameters.AddWithValue("shipping", shippingId); await link.ExecuteNonQueryAsync(ct); }
-        await using (var product = new NpgsqlCommand("update cmepms.product set category_id=@category,product_name=@name,description=@description,status=@status,video_url=@video,variation_name=@variation,variation_mode='SINGLE',upd_date=now() where id=@id and exists(select 1 from cmepms.product_category where id=@category and is_active) returning id", Connection, tx)) { product.Parameters.AddWithValue("category", p.CategoryId); product.Parameters.AddWithValue("name", name); product.Parameters.AddWithValue("description", p.Description.Trim()); product.Parameters.AddWithValue("status", p.Status!); product.Parameters.Add("video", NpgsqlTypes.NpgsqlDbType.Varchar).Value = string.IsNullOrWhiteSpace(video) ? DBNull.Value : video; product.Parameters.Add("variation", NpgsqlTypes.NpgsqlDbType.Varchar).Value = string.IsNullOrWhiteSpace(p.VariationName) ? DBNull.Value : p.VariationName.Trim(); product.Parameters.AddWithValue("id", id); if (await product.ExecuteScalarAsync(ct) is null) return BadRequest(new { message = "商品分類不存在或已停用。" }); }
+        await using (var product = new NpgsqlCommand("update cmepms.product set category_id=@category,product_name=@name,description=@description,status=@status,video_url=@video,variation_name=@variation,variation_mode='SINGLE',is_weekly_featured=coalesce(@featured,is_weekly_featured),upd_date=now() where id=@id and exists(select 1 from cmepms.product_category where id=@category and is_active) returning id", Connection, tx)) { product.Parameters.AddWithValue("category", p.CategoryId); product.Parameters.AddWithValue("name", name); product.Parameters.AddWithValue("description", p.Description.Trim()); product.Parameters.AddWithValue("status", p.Status!); product.Parameters.Add("featured", NpgsqlTypes.NpgsqlDbType.Boolean).Value = (object?)p.IsWeeklyFeatured ?? DBNull.Value; product.Parameters.Add("video", NpgsqlTypes.NpgsqlDbType.Varchar).Value = string.IsNullOrWhiteSpace(video) ? DBNull.Value : video; product.Parameters.Add("variation", NpgsqlTypes.NpgsqlDbType.Varchar).Value = string.IsNullOrWhiteSpace(p.VariationName) ? DBNull.Value : p.VariationName.Trim(); product.Parameters.AddWithValue("id", id); if (await product.ExecuteScalarAsync(ct) is null) return BadRequest(new { message = "商品分類不存在或已停用。" }); }
         if (p.Status == "ACTIVE" && !await CanPublish(id, tx, ct)) return Conflict(new { message = "請先為啟用規格設定有效稅別及可用物流，才能上架。" });
-        await tx.CommitAsync(ct); return Ok(new { id });
+        await tx.CommitAsync(ct); notifications.Publish(); return Ok(new { id });
     }
 
     [HttpPatch("products/{id:long}/status")]
@@ -198,7 +213,7 @@ public sealed class AdminCommerceController(AppDbContext db, ProductImageService
         if (input.Status == "ACTIVE" && !await CanPublish(id, tx, ct)) return Conflict(new { message = "請先為啟用規格設定有效稅別及可用物流，才能上架。" });
         await using var cmd = new NpgsqlCommand("update cmepms.product set status=@status,upd_date=now() where id=@id", Connection, tx);
         cmd.Parameters.AddWithValue("id", id); cmd.Parameters.AddWithValue("status", input.Status);
-        await cmd.ExecuteNonQueryAsync(ct); await tx.CommitAsync(ct); return NoContent();
+        await cmd.ExecuteNonQueryAsync(ct); await tx.CommitAsync(ct); notifications.Publish(); return NoContent();
     }
 
     private async Task<bool> CanPublish(long productId, NpgsqlTransaction tx, CancellationToken ct)
@@ -224,7 +239,7 @@ public sealed class AdminCommerceController(AppDbContext db, ProductImageService
             history.Parameters.AddWithValue("id", id); bool hasHistory; bool hasActiveOrders;
             await using (var reader = await history.ExecuteReaderAsync(ct)) { await reader.ReadAsync(ct); hasHistory = reader.GetBoolean(0); hasActiveOrders = reader.GetBoolean(1); }
             if (hasActiveOrders) return Conflict(new { message = "此商品有未取消的訂單，請先取消訂單。" });
-            if (hasHistory) { await using var softDelete = new NpgsqlCommand("update cmepms.product set is_deleted=true,status='INACTIVE',upd_date=now() where id=@id", Connection, tx); softDelete.Parameters.AddWithValue("id", id); await softDelete.ExecuteNonQueryAsync(ct); await tx.CommitAsync(ct); return Ok(new { cleanupFailed = false }); }
+            if (hasHistory) { await using var softDelete = new NpgsqlCommand("update cmepms.product set is_deleted=true,status='INACTIVE',upd_date=now() where id=@id", Connection, tx); softDelete.Parameters.AddWithValue("id", id); await softDelete.ExecuteNonQueryAsync(ct); await tx.CommitAsync(ct); notifications.Publish(); return Ok(new { cleanupFailed = false }); }
         }
         try
         {
@@ -238,7 +253,7 @@ public sealed class AdminCommerceController(AppDbContext db, ProductImageService
             await tx.CommitAsync(ct);
         }
         catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.ForeignKeyViolation) { return Conflict(new { message = "此商品已有關聯紀錄，請使用下架保留歷史資料。" }); }
-        return Ok(new { cleanupFailed = false });
+        notifications.Publish(); return Ok(new { cleanupFailed = false });
     }
 
     [HttpGet("products/{productId:long}/skus")]

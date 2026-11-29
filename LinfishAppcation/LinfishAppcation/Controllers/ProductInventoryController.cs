@@ -6,20 +6,21 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using NpgsqlTypes;
+using LinfishAppcation.Services;
 
 namespace LinfishAppcation.Controllers;
 
 [ApiController, Route("api/admin/inventory-products"), Authorize(Roles = "admin")]
 // 2026-11-27：商品訂單關聯改以 stat 判斷是否取消。
-public sealed class ProductInventoryController(AppDbContext db) : ControllerBase
+public sealed class ProductInventoryController(AppDbContext db, InventoryNotifications notifications) : ControllerBase
 {
     private NpgsqlConnection Connection => (NpgsqlConnection)db.Database.GetDbConnection();
     public sealed record SaleInput(int Units, decimal Price, decimal? SuggestedPrice, long? TaxTypeId, string? TemperatureZone, long[]? ShippingMethodIds, string? UnitKind, bool IsActive = true);
     public sealed record StockInput(Dictionary<string, JsonElement>? Attributes, int Stock, List<SaleInput>? Options);
-    public sealed record CreateInput(long CategoryId, string? ProductName, string? Description, string? VideoUrl, int Total, List<StockInput>? Stocks);
+    public sealed record CreateInput(long CategoryId, string? ProductName, string? Description, string? VideoUrl, int Total, List<StockInput>? Stocks, bool IsWeeklyFeatured = false);
     public sealed record UpdateSaleInput(long? Id, int Units, decimal Price, decimal? SuggestedPrice, long? TaxTypeId, string? TemperatureZone, long[]? ShippingMethodIds, string? UnitKind, bool IsActive = true);
     public sealed record UpdateStockInput(long? Id, int? ExpectedStock, Dictionary<string,JsonElement>? Attributes, int Stock, List<UpdateSaleInput>? Options);
-    public sealed record UpdateInput(int Total, List<UpdateStockInput>? Stocks, long CategoryId, string? ProductName, string? Description, string? VideoUrl, string? Status);
+    public sealed record UpdateInput(int Total, List<UpdateStockInput>? Stocks, long CategoryId, string? ProductName, string? Description, string? VideoUrl, string? Status, bool? IsWeeklyFeatured);
 
     private static readonly IReadOnlyDictionary<string, string[]> Keys = new Dictionary<string, string[]> {
         ["FISI"] = ["lengthCm", "color"],
@@ -128,8 +129,8 @@ public sealed class ProductInventoryController(AppDbContext db) : ControllerBase
             await using var check=new NpgsqlCommand("select exists(select 1 from cmepms.product_sku s where s.product_id=@id and s.is_active) and not exists(select 1 from cmepms.product_sku s left join cmepms.tax_type t on t.id=s.tax_type_id where s.product_id=@id and s.is_active and (t.id is null or not t.is_active or not exists(select 1 from cmepms.shipping_method m where m.is_active and m.temperature_zone=s.temperature_zone and (not exists(select 1 from cmepms.sku_shipping_method x where x.sku_id=s.id) or exists(select 1 from cmepms.sku_shipping_method x where x.sku_id=s.id and x.shipping_method_id=m.id)))))",Connection,tx);check.Parameters.AddWithValue("id",productId);if(!(bool)(await check.ExecuteScalarAsync(ct))!)return Conflict(new{message="每個啟用規格都必須有有效稅別與可用物流才能上架。"});
         }
         if(activeSku.Count>0){await using var unitCheck=new NpgsqlCommand("select inventory_unit from cmepms.product where id=@id",Connection,tx);unitCheck.Parameters.AddWithValue("id",productId);if((string)(await unitCheck.ExecuteScalarAsync(ct))! != inventoryUnit)return Conflict(new{message="商品有未取消的訂單，不能變更庫存單位。"});}
-        await using(var updateProduct=new NpgsqlCommand("update cmepms.product set product_name=@name,description=@description,video_url=@video,status=@status,inventory_unit=@unit,upd_date=now() where id=@id",Connection,tx)){updateProduct.Parameters.AddWithValue("name",productName);updateProduct.Parameters.AddWithValue("description",description);updateProduct.Parameters.Add("video",NpgsqlDbType.Varchar).Value=(object?)video??DBNull.Value;updateProduct.Parameters.AddWithValue("status",input.Status!);updateProduct.Parameters.AddWithValue("unit",inventoryUnit);updateProduct.Parameters.AddWithValue("id",productId);await updateProduct.ExecuteNonQueryAsync(ct);}
-        await tx.CommitAsync(ct);return NoContent();
+        await using(var updateProduct=new NpgsqlCommand("update cmepms.product set product_name=@name,description=@description,video_url=@video,status=@status,inventory_unit=@unit,is_weekly_featured=coalesce(@featured,is_weekly_featured),upd_date=now() where id=@id",Connection,tx)){updateProduct.Parameters.AddWithValue("name",productName);updateProduct.Parameters.AddWithValue("description",description);updateProduct.Parameters.Add("video",NpgsqlDbType.Varchar).Value=(object?)video??DBNull.Value;updateProduct.Parameters.Add("featured",NpgsqlDbType.Boolean).Value=(object?)input.IsWeeklyFeatured??DBNull.Value;updateProduct.Parameters.AddWithValue("status",input.Status!);updateProduct.Parameters.AddWithValue("unit",inventoryUnit);updateProduct.Parameters.AddWithValue("id",productId);await updateProduct.ExecuteNonQueryAsync(ct);}
+        await tx.CommitAsync(ct); notifications.Publish(); return NoContent();
     }
 
     [HttpPost]
@@ -200,7 +201,8 @@ public sealed class ProductInventoryController(AppDbContext db) : ControllerBase
             long productId = 0;
             for (var attempt = 0; attempt < 10 && productId == 0; attempt++) {
                 var productNo = $"{TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTimeOffset.UtcNow, "Asia/Taipei").Year}{RandomNumberGenerator.GetInt32(100_000_000):D8}";
-                await using var insert = new NpgsqlCommand("insert into cmepms.product(product_no,category_id,product_name,description,status,video_url,variation_name,variation_mode,uses_shared_inventory,inventory_unit) values(@no,@category,@name,@description,'DRAFT',@video,'商品規格','MULTI',true,@unit) on conflict(product_no) do nothing returning id", Connection, tx);
+                await using var insert = new NpgsqlCommand("insert into cmepms.product(product_no,category_id,product_name,description,status,video_url,variation_name,variation_mode,uses_shared_inventory,inventory_unit,is_weekly_featured) values(@no,@category,@name,@description,'DRAFT',@video,'商品規格','MULTI',true,@unit,@featured) on conflict(product_no) do nothing returning id", Connection, tx);
+                insert.Parameters.AddWithValue("featured", input.IsWeeklyFeatured);
                 insert.Parameters.AddWithValue("no", productNo); insert.Parameters.AddWithValue("category", input.CategoryId); insert.Parameters.AddWithValue("name", name); insert.Parameters.AddWithValue("description", description); insert.Parameters.AddWithValue("unit", inventoryUnit); insert.Parameters.Add("video", NpgsqlDbType.Varchar).Value = (object?)video ?? DBNull.Value;
                 productId = (long?)(await insert.ExecuteScalarAsync(ct)) ?? 0;
             }
@@ -218,7 +220,7 @@ public sealed class ProductInventoryController(AppDbContext db) : ControllerBase
                     foreach (var shippingId in option.ShippingMethodIds ?? []) { await using var link = new NpgsqlCommand("insert into cmepms.sku_shipping_method(sku_id,shipping_method_id) values(@sku,@shipping)", Connection, tx); link.Parameters.AddWithValue("sku", skuId); link.Parameters.AddWithValue("shipping", shippingId); await link.ExecuteNonQueryAsync(ct); }
                 }
             }
-            await tx.CommitAsync(ct); return Ok(new { id = productId });
+            await tx.CommitAsync(ct); notifications.Publish(); return Ok(new { id = productId });
         } catch (PostgresException e) when (e.SqlState is PostgresErrorCodes.UniqueViolation or PostgresErrorCodes.ForeignKeyViolation) { return Conflict(new { message = "商品或規格資料發生衝突，請重新整理後重試。" }); }
     }
 }

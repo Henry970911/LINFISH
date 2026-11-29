@@ -1,7 +1,21 @@
 .listing-row {
-  grid-template-columns: 54px minmax(150px, 1fr) minmax(120px, auto) auto auto auto auto;
+  grid-template-columns: 54px minmax(150px, 1fr) minmax(200px, 230px) 72px auto auto auto auto;
   gap: 18px;
 }
+
+.listing-price { text-align: left; }
+.listing-row button.weekly-switch, .weekly-form-control button.weekly-switch { display: inline-flex; align-items: center; justify-content: space-between; gap: 5px; min-width: 66px; padding: 3px 5px 3px 9px; border: 0; border-radius: 999px; background: #bd4747; color: white; font-size: 11px; }
+.listing-row button.weekly-switch.is-enabled, .weekly-form-control button.weekly-switch.is-enabled { background: #34844e; }
+.weekly-switch .weekly-next { display: none; }
+@media (hover: hover) {
+  .listing-row button.weekly-switch:not(:disabled):hover, .weekly-form-control button.weekly-switch:not(:disabled):hover { background: #34844e; }
+  .listing-row button.weekly-switch.is-enabled:not(:disabled):hover, .weekly-form-control button.weekly-switch.is-enabled:not(:disabled):hover { background: #bd4747; }
+  .weekly-switch:not(:disabled):hover .weekly-current { display: none; }
+  .weekly-switch:not(:disabled):hover .weekly-next { display: inline; }
+}
+.weekly-switch i { display: block; width: 15px; height: 15px; border-radius: 50%; background: white; }
+.weekly-form-control > span { display: flex; align-items: center; gap: 8px; font-weight: normal; line-height: 1.5; }
+.weekly-form-control { display: grid; align-content: start; gap: 7px; font-size: 11px; }
 
 .listing-image {
   width: 54px;

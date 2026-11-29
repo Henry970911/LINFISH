@@ -12,6 +12,14 @@ import { orderStatusName } from './order-status';
   standalone: true,
   imports: [CurrencyPipe, DatePipe, FormsModule, RouterLink],
   template: `
+    @if (checkoutComplete) {
+      <section class="page-hero page-hero--compact checkout-flow-hero">
+        <div class="container">
+          <div><span class="eyebrow">ORDER PLACED</span><h1>訂單已成立</h1></div>
+          <div class="checkout-steps" aria-label="結帳進度"><b>1 購物車</b><span></span><b>2 填寫資料</b><span></span><b class="active" aria-current="step">3 完成訂單</b></div>
+        </div>
+      </section>
+    }
     <section class="section order-detail-page">
       <div class="container narrow-page">
         <a class="back-link" routerLink="/account/orders">← 返回訂單紀錄</a>
@@ -43,7 +51,7 @@ import { orderStatusName } from './order-status';
                         >
                       }
                     </div>
-                    <strong>{{ item.amount | currency: 'TWD' : 'NT$' }}</strong>
+                    <strong>{{ item.amount | currency: 'TWD' : 'NT$' : '1.0-2' }}</strong>
                   </div>
                 } @empty {
                   <p>沒有商品明細。</p>
@@ -55,7 +63,7 @@ import { orderStatusName } from './order-status';
                   <div class="transfer-layout">
                     <div class="transfer-info">
                       <h2>銀行轉帳付款</h2>
-                      <p class="transfer-amount">請轉帳 <strong>{{ d.order.total | currency: 'TWD' : 'NT$' }}</strong></p>
+                      <p class="transfer-amount">請轉帳 <strong>{{ d.order.total | currency: 'TWD' : 'NT$' : '1.0-2' }}</strong></p>
                       <!-- 2026-11-27：統一付款資訊稱呼及間距。 -->
                       <p>中國信託（822）<br />帳號：034540647436<br />負責人：林先生</p>
                       <p>訂單編號：<strong>{{ d.order.orderNo }}</strong></p>
@@ -86,7 +94,7 @@ import { orderStatusName } from './order-status';
                       @for (item of d.items; track item.id) {
                         <p>{{ item.productName }} · {{ item.skuName }} × {{ item.quantity }}</p>
                       }
-                      <p>訂單繳費金額：<strong>{{ d.order.total | currency: 'TWD' : 'NT$' }}</strong></p>
+                      <p>訂單繳費金額：<strong>{{ d.order.total | currency: 'TWD' : 'NT$' : '1.0-2' }}</strong></p>
                       <p>轉出帳號後四碼：<strong>{{ lastFour }}</strong></p>
                     </div>
                     <p id="payment-dialog-warning" class="payment-dialog__warning">提交後將無法自行取消訂單，訂單後續將交由系統管理者進行資料核對。</p>
@@ -149,23 +157,23 @@ import { orderStatusName } from './order-status';
                 <dl class="amount-list">
                   <div>
                     <dt>商品小計</dt>
-                    <dd>{{ d.order.subtotal | currency: 'TWD' : 'NT$' }}</dd>
+                    <dd>{{ d.order.subtotal | currency: 'TWD' : 'NT$' : '1.0-2' }}</dd>
                   </div>
                   <div>
                     <dt>稅額合計 <small>(含已包含於售價的稅額)</small></dt>
-                    <dd>{{ d.order.taxAmount | currency: 'TWD' : 'NT$' }}</dd>
+                    <dd>{{ d.order.taxAmount | currency: 'TWD' : 'NT$' : '1.0-2' }}</dd>
                   </div>
                   <div>
                     <dt>{{ d.order.shippingMethodName || '配送' }}運費</dt>
-                    <dd>{{ d.order.shipping | currency: 'TWD' : 'NT$' }}</dd>
+                    <dd>{{ d.order.shipping | currency: 'TWD' : 'NT$' : '1.0-2' }}</dd>
                   </div>
                   <div>
                     <dt>折扣</dt>
-                    <dd>{{ d.order.discount | currency: 'TWD' : 'NT$' }}</dd>
+                    <dd>{{ d.order.discount | currency: 'TWD' : 'NT$' : '1.0-2' }}</dd>
                   </div>
                   <div class="amount-total">
                     <dt>訂單總額</dt>
-                    <dd>{{ d.order.total | currency: 'TWD' : 'NT$' }}</dd>
+                    <dd>{{ d.order.total | currency: 'TWD' : 'NT$' : '1.0-2' }}</dd>
                   </div>
                 </dl>
               </section>
@@ -199,6 +207,7 @@ import { orderStatusName } from './order-status';
   styleUrl: '../../css/account/order-detail.page.scss',
 })
 export class OrderDetailPageComponent {
+  readonly checkoutComplete = history.state?.checkoutComplete === true;
   @ViewChild('cancelDialog') private cancelDialog!: ElementRef<HTMLDialogElement>;
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);

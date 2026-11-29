@@ -34,6 +34,7 @@ interface Product {
   variationName: string | null;
   variationMode: string;
   usesSharedInventory: boolean;
+  isWeeklyFeatured?: boolean;
 }
 interface Sku {
   id: number;
@@ -165,18 +166,18 @@ interface PendingImage {
       <h3>商品規格與價格</h3>
       @for (s of skus(); track s.id) {
         <p>
-          {{ s.skuName }} · {{ s.price | currency: 'TWD' : 'NT$' }} · 庫存 {{ s.stockQty }} ·
+          {{ s.skuName }} · {{ s.price | currency: 'TWD' : 'NT$' : '1.0-2' }} · 庫存 {{ s.stockQty }} ·
           {{ s.isActive ? '啟用' : '停用' }}
         </p>
       }
       @for (row of batchRows; track row.clientId) {
-        <p>{{ row.skuName }} · {{ row.price | currency: 'TWD' : 'NT$' }} · 庫存 {{ row.stockQty }}（尚未儲存）</p>
+        <p>{{ row.skuName }} · {{ row.price | currency: 'TWD' : 'NT$' : '1.0-2' }} · 庫存 {{ row.stockQty }}（尚未儲存）</p>
       }
       @if (!selected()) {
         @for (row of inventoryRows; track row.id) {
           <p>{{ specLabel(row.attributes) }} · 庫存 {{ row.stock ?? '尚未設定' }}</p>
           @for (option of row.options; track $index) {
-            <p>每次 {{ option.units }} · {{ option.price | currency: 'TWD' : 'NT$' }}</p>
+            <p>每次 {{ option.units }} · {{ option.price | currency: 'TWD' : 'NT$' : '1.0-2' }}</p>
           }
         }
       }
@@ -215,11 +216,11 @@ interface PendingImage {
             <p>
               <b>{{ p.productName }}</b><small>{{ mainCategoryName(p.proNo) }} › {{ p.categoryName }} · {{ statusName(p.status) }}</small>
             </p>
-            <span>
+            <span class="listing-price">
               @if (p.minimumPrice !== null) {
-                {{ p.minimumPrice | currency: 'TWD' : 'NT$' }}
+                {{ p.minimumPrice | currency: 'TWD' : 'NT$' : '1.0-2' }}
                 @if (p.maximumPrice !== p.minimumPrice) {
-                  ～ {{ p.maximumPrice | currency: 'TWD' : 'NT$' }}
+                  ～ {{ p.maximumPrice | currency: 'TWD' : 'NT$' : '1.0-2' }}
                 }
               } @else {
                 尚未設定價格
@@ -229,6 +230,7 @@ interface PendingImage {
               {{ p.status === 'ACTIVE' ? '下架' : '上架' }}</button>
 
               <button type="button" [disabled]="busy()" (click)="deleteProduct(p)">刪除</button>
+              <button type="button" class="weekly-switch" [class.is-enabled]="p.isWeeklyFeatured" role="switch" [attr.aria-checked]="!!p.isWeeklyFeatured" [attr.aria-label]="p.productName + '本週新品'" [disabled]="busy()" (click)="toggleWeeklyFeatured(p)"><span class="weekly-current" aria-hidden="true">{{ p.isWeeklyFeatured ? '啟用' : '不啟用' }}</span><span class="weekly-next" aria-hidden="true">{{ p.isWeeklyFeatured ? '不啟用' : '啟用' }}</span><i aria-hidden="true"></i></button>
           </div>
         } @empty {
           <p>沒有符合條件的商品。</p>
@@ -311,6 +313,9 @@ interface PendingImage {
                 <option value="INACTIVE">下架商品</option>
               </select>
             </label>
+            <div class="weekly-form-control"><b>本週新品</b>
+              <span><button type="button" class="weekly-switch" [class.is-enabled]="form.isWeeklyFeatured" role="switch" [attr.aria-checked]="form.isWeeklyFeatured" aria-label="本週新品" (click)="form.isWeeklyFeatured = !form.isWeeklyFeatured"><span class="weekly-current" aria-hidden="true">{{ form.isWeeklyFeatured ? '啟用' : '不啟用' }}</span><span class="weekly-next" aria-hidden="true">{{ form.isWeeklyFeatured ? '不啟用' : '啟用' }}</span><i aria-hidden="true"></i></button></span>
+            </div>
 
           @if (editingId) {
             <p>商品建立後分類不可變更；若需要其他分類，請重新建立商品。</p>
@@ -486,7 +491,7 @@ interface PendingImage {
                 <b>{{ s.skuName }}</b><small>庫存 {{ s.stockQty }} · {{ s.isActive ? '啟用' : '停用' }}</small><label>規格圖片<input type="file" accept="image/jpeg,image/png" [disabled]="busy()" (change)="uploadSkuImage(s, $event)" /></label>
 
               </p>
-              <strong>{{ s.price | currency: 'TWD' : 'NT$' }}</strong><button type="button" (click)="editSku(s)">編輯</button>
+              <strong>{{ s.price | currency: 'TWD' : 'NT$' : '1.0-2' }}</strong><button type="button" (click)="editSku(s)">編輯</button>
             </div>
           }
         </section>
@@ -557,6 +562,7 @@ export class AdminCommercePageComponent implements OnDestroy {
     videoUrl: '',
     variationName: '',
     variationMode: 'SINGLE',
+    isWeeklyFeatured: false,
   };
   batchInput = '';
   batchRows: BatchRow[] = [];
@@ -706,6 +712,7 @@ export class AdminCommercePageComponent implements OnDestroy {
       videoUrl: p.videoUrl ?? '',
       variationName: p.variationName ?? '',
       variationMode: p.variationMode,
+      isWeeklyFeatured: p.isWeeklyFeatured ?? false,
     };
     void this.selectProduct(p);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -727,6 +734,7 @@ export class AdminCommercePageComponent implements OnDestroy {
       videoUrl: '',
       variationName: '',
       variationMode: 'SINGLE',
+      isWeeklyFeatured: false,
     };
   }
   statusName(status: string) {
@@ -734,6 +742,15 @@ export class AdminCommercePageComponent implements OnDestroy {
       ({ DRAFT: '草稿', ACTIVE: '上架', INACTIVE: '下架' } as Record<string, string>)[status] ??
       status
     );
+  }
+  async toggleWeeklyFeatured(product: Product) {
+    this.message.set('');
+    this.busy.set(true);
+    try {
+      await firstValueFrom(this.http.patch(`${this.base}/products/${product.id}/weekly-featured`, { isWeeklyFeatured: !product.isWeeklyFeatured }));
+      this.products.update(items => items.map(item => item.id === product.id ? { ...item, isWeeklyFeatured: !product.isWeeklyFeatured } : item));
+    } catch (e) { this.fail(e); }
+    finally { this.busy.set(false); }
   }
   async toggleStatus(product: Product) {
     this.busy.set(true);
@@ -877,6 +894,7 @@ export class AdminCommercePageComponent implements OnDestroy {
             productName: this.form.productName,
             description: this.form.description,
             videoUrl: this.form.videoUrl,
+            isWeeklyFeatured: this.form.isWeeklyFeatured,
             total: this.inventoryTotal,
             stocks: this.inventoryRows,
           }),

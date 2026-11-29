@@ -42,6 +42,7 @@ export interface Product {
   stock: number;
   featured?: boolean;
   isNew?: boolean;
+  hasPurchasableOptions?: boolean;
   image?: string | null;
   images?: string[];
   videoUrl?: string | null;
