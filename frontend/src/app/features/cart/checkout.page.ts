@@ -24,8 +24,8 @@ import { DeliveryNoticeComponent } from '../../shared/components/delivery-notice
  </div><p class="payment-notice">訂單成立後可查看轉帳帳戶並提交轉出帳號後四碼，管理員核對後確認付款。</p></section><app-delivery-notice /></div>
  <aside class="order-summary checkout-order-summary">
   <h2>訂單摘要</h2>
-  <div class="summary-items">
-   @for(item of store.cart();track item.product.skuId){<div class="summary-row"><span>{{item.product.name}} · {{item.product.skuName}} × {{item.quantity}}</span><strong>{{item.product.price * item.quantity | currency:'TWD':'NT$' : '1.0-2'}}</strong></div>}
+  <div class="summary-items" tabindex="0" role="region" aria-label="訂單商品清單，可上下捲動">
+   @for(item of store.cart();track item.product.skuId){<div class="summary-row"><span>@if(item.product.image){<img [src]="item.product.image" [alt]="item.product.name + ' ' + (item.product.skuName || '')" style="width:40px;height:40px;object-fit:cover;border-radius:6px;vertical-align:middle;margin-right:8px" />}{{item.product.name}} · {{item.product.skuName}} × {{item.quantity}}</span><strong>{{item.product.price * item.quantity | currency:'TWD':'NT$' : '1.0-2'}}</strong></div>}
   </div>
   @if(quote();as q){
    <label class="shipping-select">配送方式<select name="shipping" [(ngModel)]="shippingId" (ngModelChange)="refreshQuote()">@for(option of q.options;track option.id){<option [ngValue]="option.id">{{option.name}}</option>}</select></label>
@@ -51,7 +51,8 @@ import { DeliveryNoticeComponent } from '../../shared/components/delivery-notice
  }
  .checkout-order-summary > h2 { margin-bottom: 20px; }
  .checkout-order-summary > div.summary-items, .checkout-order-summary > div.summary-amounts, .checkout-order-summary > div.summary-actions { display: grid; grid-template-columns: minmax(0, 1fr); justify-content: stretch; padding: 0; font-size: 14px; }
- .summary-items { gap: 12px; padding-bottom: 18px !important; border-bottom: 1px solid #e4eae7; }
+ .summary-items { gap: 12px; height: 88px; box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain; align-content: start; padding-bottom: 18px !important; border-bottom: 1px solid #e4eae7; scroll-snap-type: y proximity; }
+ .summary-items > .summary-row { min-height: 70px; scroll-snap-align: start; }
  .summary-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; line-height: 1.5; }
  .summary-row > :first-child { min-width: 0; }
  .summary-row > :last-child { flex-shrink: 0; text-align: right; }

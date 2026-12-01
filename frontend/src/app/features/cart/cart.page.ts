@@ -33,7 +33,7 @@ import { StoreService } from '../../core/services/store.service';
                     class="cart-item__visual"
                     [routerLink]="['/product', item.product.slug]"
                     [style.background]="item.product.gradient"
-                    >{{ item.product.emoji }}</a
+                    >@if(item.product.image){<img [src]="item.product.image" [alt]="item.product.name + ' ' + (item.product.skuName || '')" />}@else{ {{ item.product.emoji }} }</a
                   >
                   <div class="cart-item__name">
                     <small>{{ item.product.skuName }}</small>@if(item.quantity > item.product.stock){<small role="alert">庫存已變更，剩餘 {{ item.product.stock }} 組，請調整數量。</small>}<a
@@ -97,6 +97,8 @@ import { StoreService } from '../../core/services/store.service';
     </dialog>
   `,
   styles: [`
+    .cart-item__visual { position: relative; overflow: hidden; }
+    .cart-item__visual img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
     .checkout-dialog { border: 0; border-radius: 20px; padding: 32px; width: min(440px, calc(100% - 32px)); color: #173b3c; box-shadow: 0 24px 70px #17231e40; }
     .checkout-dialog::backdrop { background: #17231e99; backdrop-filter: blur(4px); }
     .checkout-dialog h2 { margin: 0 0 16px; }

@@ -79,7 +79,7 @@ import { AfterSale, OrderDetail, OrderService, OrderStats, OrderSummary } from '
         </dl>
         <h4>商品明細</h4>
         <div class="order-products">
-          @for(i of d.items;track i.id){<div class="order-product"><div><strong>{{i.productName}}</strong><small>{{i.skuName}} × {{i.quantity}}</small>@if(i.taxName){<small>{{i.taxName}} {{i.taxRate}}% · {{i.priceIncludesTax?'含稅':'未稅加計'}} · 稅額 {{i.taxAmount | currency:'TWD':'NT$' : '1.0-2'}}</small>}</div><strong>{{i.amount | currency:'TWD':'NT$' : '1.0-2'}}</strong></div>}
+          @for(i of d.items;track i.id){<div class="order-product">@if(i.imageUrl){<img [src]="i.imageUrl" [alt]="i.productName + ' ' + i.skuName" style="width:48px;height:48px;object-fit:cover;border-radius:8px" />}<div><strong>{{i.productName}}</strong><small>{{i.skuName}} × {{i.quantity}}</small>@if(i.taxName){<small>{{i.taxName}} {{i.taxRate}}% · {{i.priceIncludesTax?'含稅':'未稅加計'}} · 稅額 {{i.taxAmount | currency:'TWD':'NT$' : '1.0-2'}}</small>}</div><strong>{{i.amount | currency:'TWD':'NT$' : '1.0-2'}}</strong></div>}
         </div>
         <dl class="order-amounts">
           <div><dt>商品小計</dt><dd>{{d.order.subtotal | currency:'TWD':'NT$' : '1.0-2'}}</dd></div>

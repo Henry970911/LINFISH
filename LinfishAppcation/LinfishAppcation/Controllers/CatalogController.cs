@@ -29,7 +29,7 @@ public sealed class CatalogController(AppDbContext db, ProductImageService image
                    (select object_key from cmepms.product_image i where i.product_id=p.id order by i.is_main desc,i.sort_order,i.id limit 1),
                    p.video_url,p.variation_name,case when @member then s.original_price else null end,s.image_key,
                    array(select i.object_key from cmepms.product_image i where i.product_id=p.id order by i.is_main desc,i.sort_order,i.id),
-                   (select coalesce(sum(pi.stock_qty),0) from cmepms.product_inventory pi where pi.product_id=p.id),s.inventory_id,s.units_per_sale,inv.attributes::text,p.inventory_unit,p.is_weekly_featured
+                   (select coalesce(sum(pi.stock_qty),0) from cmepms.product_inventory pi where pi.product_id=p.id and exists(select 1 from cmepms.product_sku ps where ps.inventory_id=pi.id and not ps.is_deleted)),s.inventory_id,s.units_per_sale,inv.attributes::text,p.inventory_unit,p.is_weekly_featured
               from cmepms.product p join cmepms.product_category c on c.id=p.category_id              left join cmepms.product_sku s on s.product_id=p.id and s.is_active and not s.is_deleted
               left join cmepms.product_inventory inv on inv.id=s.inventory_id
              where p.id in (

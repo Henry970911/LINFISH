@@ -131,7 +131,7 @@ export class StoreService {
       const results=await Promise.all(ids.map(id=>this.fetchProducts({productId:id,limit:1})));
       if(generation!==this.cartGeneration)return;
       const products=results.flat();
-      this.cart.update(items=>items.map(item=>{const sku=products.find(p=>p.id===item.product.id)?.skus?.find(s=>s.id===item.product.skuId);return {...item,product:{...item.product,stock:sku?.stockQty ?? 0}};}));
+      this.cart.update(items=>items.map(item=>{const product=products.find(p=>p.id===item.product.id);const sku=product?.skus?.find(s=>s.id===item.product.skuId);return {...item,product:{...item.product,image:sku?.imageKey || product?.image || item.product.image,stock:sku?.stockQty ?? 0}};}));
     } catch { this.catalogError.set('商品庫存無法更新，請稍後再試。'); }
   }
 

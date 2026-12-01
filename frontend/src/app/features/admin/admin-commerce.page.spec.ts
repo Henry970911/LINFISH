@@ -5,6 +5,31 @@ import { AdminCommercePageComponent } from './admin-commerce.page';
 import { vi } from 'vitest';
 
 describe('商品分類操作', () => {
+  it('編輯共用庫存商品時逐一列出錯誤並顯示對話框', async () => {
+    await TestBed.configureTestingModule({ imports: [AdminCommercePageComponent], providers: [provideHttpClient(), provideHttpClientTesting()] }).compileComponents();
+    const component = TestBed.createComponent(AdminCommercePageComponent).componentInstance;
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne(r => r.url.endsWith('/main-categories')).flush([]);
+    http.expectOne(r => r.url.endsWith('/categories')).flush([]);
+    http.expectOne(r => r.url.endsWith('/products')).flush([]);
+    http.expectOne(r => r.url.endsWith('/settings/taxes')).flush([]);
+    http.expectOne(r => r.url.endsWith('/settings/shipping')).flush([]);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    component.editingId = 8;
+    component.selected.set({ id: 8, usesSharedInventory: true } as any);
+    component.mainCategory = 'FISI'; component.form.categoryId = 1;
+    component.form.productName = '魚'; component.form.description = '說明';
+    component.inventoryTotal = 20;
+    component.inventoryRows = [{ id: 1, attributes: {}, stock: 10, options: [{ units: null, unitKind: '隻', price: null, suggestedPrice: null, taxTypeId: null, temperatureZone: 'AMBIENT', shippingMethodIds: [], isActive: true }] }];
+    const showModal = vi.fn();
+    await component.saveProduct({ showModal } as unknown as HTMLDialogElement);
+    expect(showModal).toHaveBeenCalledOnce();
+    expect(component.validationIssues.join(' ')).toContain('規格庫存合計 10');
+    expect(component.validationIssues.join(' ')).toContain('購買數量');
+    expect(component.validationIssues.join(' ')).toContain('實際金額');
+    http.expectNone(r => r.method === 'PUT');
+    http.verify();
+  });
   it('本週新品開關在後端成功後才更新列表', async () => {
     await TestBed.configureTestingModule({ imports: [AdminCommercePageComponent], providers: [provideHttpClient(), provideHttpClientTesting()] }).compileComponents();
     const component = TestBed.createComponent(AdminCommercePageComponent).componentInstance;
@@ -90,6 +115,10 @@ describe('商品分類操作', () => {
     component.selected.set(product);
     component.editingId = product.id;
     component.editorOpen = true;
+    component.mainCategory = 'AQUI';
+    component.form.categoryId = 2;
+    component.form.productName = '測試商品';
+    component.form.description = '說明';
     component.form.variationMode = 'MULTI';
     vi.spyOn(component, 'refresh').mockResolvedValue();
     vi.spyOn(component, 'selectProduct').mockResolvedValue();

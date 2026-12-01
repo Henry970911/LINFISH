@@ -23,7 +23,7 @@ public sealed class ProductInventoryController(AppDbContext db, InventoryNotific
     public sealed record UpdateInput(int Total, List<UpdateStockInput>? Stocks, long CategoryId, string? ProductName, string? Description, string? VideoUrl, string? Status, bool? IsWeeklyFeatured);
 
     private static readonly IReadOnlyDictionary<string, string[]> Keys = new Dictionary<string, string[]> {
-        ["FISI"] = ["lengthCm", "color"],
+        ["FISI"] = ["lengthCm", "color", "pairCount", "size"],
         // 舊版：["AQUI"] = ["size", "cc", "watt", "litre", "foot", "singleHole", "doubleHole"],
         // 型號改以文字輸入，舊單孔與雙孔欄位仍可讀寫。
         ["AQUI"] = ["size", "cc", "watt", "litre", "foot", "singleHole", "doubleHole", "model"],
@@ -34,7 +34,7 @@ public sealed class ProductInventoryController(AppDbContext db, InventoryNotific
     private static readonly string[] Pellets = ["大顆粒", "小顆粒"];
     private static bool IsSet(JsonElement value) => value.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined);
     private static string AttributeLabel(KeyValuePair<string,object> x) => x.Key switch {
-        "lengthCm"=>$"{x.Value}cm", "color" or "size" or "pellet" or "model"=>$"{x.Value}", "pack"=>$"{x.Value}包", "bottle"=>$"{x.Value}瓶",
+        "lengthCm"=>$"{x.Value}cm", "pairCount"=>$"{x.Value}對", "color" or "size" or "pellet" or "model"=>$"{x.Value}", "pack"=>$"{x.Value}包", "bottle"=>$"{x.Value}瓶",
         "largePelletPack"=>$"{x.Value}包（大顆粒）", "smallPelletPack"=>$"{x.Value}包（小顆粒）",
         "singleHole"=>$"{x.Value}型（單孔）", "doubleHole"=>$"{x.Value}型（雙孔）", "watt"=>$"{x.Value}W", "litre"=>$"{x.Value}L", "foot"=>$"{x.Value}尺",
         "gLargePellet"=>$"{x.Value}g（大顆粒）", "gSmallPellet"=>$"{x.Value}g（小顆粒）", "mlLargePellet"=>$"{x.Value}ml（大顆粒）", "mlSmallPellet"=>$"{x.Value}ml（小顆粒）",
@@ -81,8 +81,6 @@ public sealed class ProductInventoryController(AppDbContext db, InventoryNotific
         await using(var query=new NpgsqlCommand("select id,attributes::text,stock_qty from cmepms.product_inventory where product_id=@id order by id for update",Connection,tx)) {query.Parameters.AddWithValue("id",productId);await using var r=await query.ExecuteReaderAsync(ct);while(await r.ReadAsync(ct))saved.Add(r.GetInt64(0),(r.GetString(1),r.GetInt32(2)));}
         var existingSku = new Dictionary<long,(long Inventory,int Units)>();
         await using(var query=new NpgsqlCommand("select id,inventory_id,units_per_sale from cmepms.product_sku where product_id=@id and not is_deleted order by id for update",Connection,tx)) {query.Parameters.AddWithValue("id",productId);await using var r=await query.ExecuteReaderAsync(ct);while(await r.ReadAsync(ct))existingSku.Add(r.GetInt64(0),(r.GetInt64(1),r.GetInt32(2)));}
-        var activeSku = new HashSet<long>();
-        await using(var query=new NpgsqlCommand("select distinct oi.sku_id from cmepms.order_item oi join cmepms.orders o on o.id=oi.order_id join cmepms.product_sku s on s.id=oi.sku_id where s.product_id=@id and o.stat is distinct from 'ZZ'",Connection,tx)) {query.Parameters.AddWithValue("id",productId);await using var r=await query.ExecuteReaderAsync(ct);while(await r.ReadAsync(ct))activeSku.Add(r.GetInt64(0));}
         var seen = new HashSet<string>(StringComparer.Ordinal); var keptStocks=new HashSet<long>(); var keptSkus=new HashSet<long>(); bool pack=false,bottle=false;
         foreach(var row in input.Stocks) {
             var attrs=new SortedDictionary<string,object>(StringComparer.Ordinal);
@@ -93,7 +91,7 @@ public sealed class ProductInventoryController(AppDbContext db, InventoryNotific
                 // if(key is "color" or "size" or "pellet") { ... }
                 if(key == "model") { var model=value.ValueKind==JsonValueKind.String?value.GetString()?.Trim():null; if(string.IsNullOrEmpty(model)||model.Length>100)return BadRequest(new{message="請輸入有效型號。"});attrs.Add(key,model); }
                 else if(key is "color" or "size" or "pellet") {if(value.ValueKind!=JsonValueKind.String || !(key=="color"?Colors:key=="pellet"?Pellets:Sizes).Contains(value.GetString()!))return BadRequest(new{message="規格選項不正確。"});attrs.Add(key,value.GetString()!);}
-                else {if(value.ValueKind!=JsonValueKind.Number || !value.TryGetDecimal(out var n) || n<=0 || n>100000000 || (key=="lengthCm" && (n<0.1m||n>500m||decimal.Round(n,1)!=n)))return BadRequest(new{message="規格數值不正確。"});attrs.Add(key,n);}
+                else {if(value.ValueKind!=JsonValueKind.Number || !value.TryGetDecimal(out var n) || n<=0 || n>100000000 || (key=="pairCount" && decimal.Truncate(n)!=n) || (key=="lengthCm" && (n<0.1m||n>500m||decimal.Round(n,1)!=n)))return BadRequest(new{message="規格數值不正確；對數須為正整數。"});attrs.Add(key,n);}
                 if(key is "pack" or "largePelletPack" or "smallPelletPack")pack=true;if(key=="bottle")bottle=true;
             }
             if(pack&&bottle)return BadRequest(new{message="同一商品不可同時設定包與瓶。"});
@@ -102,9 +100,7 @@ public sealed class ProductInventoryController(AppDbContext db, InventoryNotific
             long inventory;
             if(row.Id.HasValue) {
                 inventory=row.Id.Value;if(!saved.TryGetValue(inventory,out var old)||!row.ExpectedStock.HasValue||old.Stock!=row.ExpectedStock.Value)return Conflict(new{message="庫存已變更，請重新載入。"});
-                var oldAttrs=JsonSerializer.Deserialize<Dictionary<string,JsonElement>>(old.Attributes)??[];
-                var oldCanonical=JsonSerializer.Serialize(new SortedDictionary<string,JsonElement>(oldAttrs,StringComparer.Ordinal));
-                if(oldCanonical!=json && existingSku.Any(x=>x.Value.Inventory==inventory&&activeSku.Contains(x.Key)))return Conflict(new{message="此規格有未取消的訂單，請先取消訂單。"});
+                // Orders use their own item snapshots and continue to refer to this inventory row.
                 await using var update=new NpgsqlCommand("update cmepms.product_inventory set attributes=@attributes,stock_qty=@stock,upd_date=now() where id=@id",Connection,tx);update.Parameters.Add("attributes",NpgsqlDbType.Jsonb).Value=json;update.Parameters.AddWithValue("stock",row.Stock);update.Parameters.AddWithValue("id",inventory);await update.ExecuteNonQueryAsync(ct);
             } else {
                 await using var insert=new NpgsqlCommand("insert into cmepms.product_inventory(product_id,attributes,stock_qty) values(@product,@attributes,@stock) returning id",Connection,tx);insert.Parameters.AddWithValue("product",productId);insert.Parameters.Add("attributes",NpgsqlDbType.Jsonb).Value=json;insert.Parameters.AddWithValue("stock",row.Stock);inventory=(long)(await insert.ExecuteScalarAsync(ct))!;
@@ -116,19 +112,20 @@ public sealed class ProductInventoryController(AppDbContext db, InventoryNotific
                 if(option.TaxTypeId.HasValue){await using var tax=new NpgsqlCommand("select exists(select 1 from cmepms.tax_type where id=@id and is_active)",Connection,tx);tax.Parameters.AddWithValue("id",option.TaxTypeId.Value);if(!(bool)(await tax.ExecuteScalarAsync(ct))!)return BadRequest(new{message="稅別不存在或已停用。"});}
                 if(ids.Length>0){await using var shipping=new NpgsqlCommand("select count(*) from cmepms.shipping_method where id=any(@ids) and is_active and temperature_zone=@zone",Connection,tx);shipping.Parameters.AddWithValue("ids",ids);shipping.Parameters.AddWithValue("zone",option.TemperatureZone!);if((long)(await shipping.ExecuteScalarAsync(ct))! != ids.Length)return BadRequest(new{message="物流與配送溫層不符。"});}
                 var name=$"{label} / {option.Units}{inventoryUnit}";if(name.Length>100)return BadRequest(new{message="規格名稱過長。"});long sku;
-                if(option.Id.HasValue){sku=option.Id.Value;if(!existingSku.TryGetValue(sku,out var old)||old.Inventory!=inventory||!keptSkus.Add(sku))return Conflict(new{message="規格選項已變更，請重新載入。"});if(old.Units!=option.Units&&activeSku.Contains(sku))return Conflict(new{message="此選項有未取消的訂單，請先取消訂單。"});}
+                if(option.Id.HasValue){sku=option.Id.Value;if(!existingSku.TryGetValue(sku,out var old)||old.Inventory!=inventory||!keptSkus.Add(sku))return Conflict(new{message="規格選項已變更，請重新載入。"});}
                 else sku=0;
                 var sql=sku==0?"insert into cmepms.product_sku(product_id,inventory_id,units_per_sale,sku_no,sku_name,price,original_price,stock_qty,is_active,tax_type_id,temperature_zone) values(@product,@inventory,@units,@no,@name,@price,@original,0,@active,@tax,@zone) returning id":"update cmepms.product_sku set units_per_sale=@units,sku_name=@name,price=@price,original_price=@original,is_active=@active,tax_type_id=@tax,temperature_zone=@zone,upd_date=now() where id=@id returning id";
                 await using(var save=new NpgsqlCommand(sql,Connection,tx)){save.Parameters.AddWithValue("product",productId);save.Parameters.AddWithValue("inventory",inventory);save.Parameters.AddWithValue("units",option.Units);save.Parameters.AddWithValue("no","S"+Guid.NewGuid().ToString("N").ToUpperInvariant());save.Parameters.AddWithValue("name",name);save.Parameters.AddWithValue("price",option.Price);save.Parameters.AddWithValue("active",option.IsActive);save.Parameters.Add("original",NpgsqlDbType.Numeric).Value=(object?)option.SuggestedPrice??DBNull.Value;save.Parameters.Add("tax",NpgsqlDbType.Bigint).Value=(object?)option.TaxTypeId??DBNull.Value;save.Parameters.AddWithValue("zone",option.TemperatureZone!);save.Parameters.AddWithValue("id",sku);sku=(long)(await save.ExecuteScalarAsync(ct))!;}keptSkus.Add(sku);
                 await using(var clear=new NpgsqlCommand("delete from cmepms.sku_shipping_method where sku_id=@id",Connection,tx)){clear.Parameters.AddWithValue("id",sku);await clear.ExecuteNonQueryAsync(ct);}foreach(var shippingId in ids){await using var link=new NpgsqlCommand("insert into cmepms.sku_shipping_method(sku_id,shipping_method_id) values(@id,@shipping)",Connection,tx);link.Parameters.AddWithValue("id",sku);link.Parameters.AddWithValue("shipping",shippingId);await link.ExecuteNonQueryAsync(ct);}
             }
         }
-        foreach(var (sku,_) in existingSku.Where(x=>!keptSkus.Contains(x.Key))){if(activeSku.Contains(sku))return Conflict(new{message="此規格有未取消的訂單，請先取消訂單。"});await using var deactivate=new NpgsqlCommand("update cmepms.product_sku set is_active=false,is_deleted=true,upd_date=now() where id=@id",Connection,tx);deactivate.Parameters.AddWithValue("id",sku);await deactivate.ExecuteNonQueryAsync(ct);}
-        foreach(var (inventory,_) in saved.Where(x=>!keptStocks.Contains(x.Key))){await using var clear=new NpgsqlCommand("update cmepms.product_inventory set stock_qty=0,upd_date=now() where id=@id",Connection,tx);clear.Parameters.AddWithValue("id",inventory);await clear.ExecuteNonQueryAsync(ct);}
+        foreach(var (sku,_) in existingSku.Where(x=>!keptSkus.Contains(x.Key))){await using var deactivate=new NpgsqlCommand("update cmepms.product_sku set is_active=false,is_deleted=true,upd_date=now() where id=@id",Connection,tx);deactivate.Parameters.AddWithValue("id",sku);await deactivate.ExecuteNonQueryAsync(ct);}
+        // Retain stock for removed inventory rows referenced by orders, so pending
+        // orders can still deduct from their original inventory snapshot.
+        foreach(var (inventory,_) in saved.Where(x=>!keptStocks.Contains(x.Key))){await using var clear=new NpgsqlCommand("update cmepms.product_inventory set stock_qty=0,upd_date=now() where id=@id and not exists(select 1 from cmepms.order_item i where i.inventory_id=@id)",Connection,tx);clear.Parameters.AddWithValue("id",inventory);await clear.ExecuteNonQueryAsync(ct);}
         if(input.Status=="ACTIVE"){
             await using var check=new NpgsqlCommand("select exists(select 1 from cmepms.product_sku s where s.product_id=@id and s.is_active) and not exists(select 1 from cmepms.product_sku s left join cmepms.tax_type t on t.id=s.tax_type_id where s.product_id=@id and s.is_active and (t.id is null or not t.is_active or not exists(select 1 from cmepms.shipping_method m where m.is_active and m.temperature_zone=s.temperature_zone and (not exists(select 1 from cmepms.sku_shipping_method x where x.sku_id=s.id) or exists(select 1 from cmepms.sku_shipping_method x where x.sku_id=s.id and x.shipping_method_id=m.id)))))",Connection,tx);check.Parameters.AddWithValue("id",productId);if(!(bool)(await check.ExecuteScalarAsync(ct))!)return Conflict(new{message="每個啟用規格都必須有有效稅別與可用物流才能上架。"});
         }
-        if(activeSku.Count>0){await using var unitCheck=new NpgsqlCommand("select inventory_unit from cmepms.product where id=@id",Connection,tx);unitCheck.Parameters.AddWithValue("id",productId);if((string)(await unitCheck.ExecuteScalarAsync(ct))! != inventoryUnit)return Conflict(new{message="商品有未取消的訂單，不能變更庫存單位。"});}
         await using(var updateProduct=new NpgsqlCommand("update cmepms.product set product_name=@name,description=@description,video_url=@video,status=@status,inventory_unit=@unit,is_weekly_featured=coalesce(@featured,is_weekly_featured),upd_date=now() where id=@id",Connection,tx)){updateProduct.Parameters.AddWithValue("name",productName);updateProduct.Parameters.AddWithValue("description",description);updateProduct.Parameters.Add("video",NpgsqlDbType.Varchar).Value=(object?)video??DBNull.Value;updateProduct.Parameters.Add("featured",NpgsqlDbType.Boolean).Value=(object?)input.IsWeeklyFeatured??DBNull.Value;updateProduct.Parameters.AddWithValue("status",input.Status!);updateProduct.Parameters.AddWithValue("unit",inventoryUnit);updateProduct.Parameters.AddWithValue("id",productId);await updateProduct.ExecuteNonQueryAsync(ct);}
         await tx.CommitAsync(ct); notifications.Publish(); return NoContent();
     }
@@ -170,7 +167,7 @@ public sealed class ProductInventoryController(AppDbContext db, InventoryNotific
                     if (!(key == "color" ? Colors : key == "pellet" ? Pellets : Sizes).Contains(selected)) return BadRequest(new { message = "規格選項不正確。" });
                     values.Add(key, selected);
                 } else {
-                    if (value.ValueKind != JsonValueKind.Number || !value.TryGetDecimal(out var number) || number <= 0 || number > 100000000 || (key == "lengthCm" && (number < 0.1m || number > 500m || decimal.Round(number, 1) != number)))
+                    if (value.ValueKind != JsonValueKind.Number || !value.TryGetDecimal(out var number) || number <= 0 || number > 100000000 || (key == "pairCount" && decimal.Truncate(number) != number) || (key == "lengthCm" && (number < 0.1m || number > 500m || decimal.Round(number, 1) != number)))
                         return BadRequest(new { message = "請檢查規格數值；魚隻長度須介於 0.1 至 500 cm。" });
                     values.Add(key, number);
                 }
@@ -181,7 +178,7 @@ public sealed class ProductInventoryController(AppDbContext db, InventoryNotific
             if (stock.Options!.Any(o => o.Units < 1 || o.Price < 0 || o.Price > 9999999999.99m || decimal.Round(o.Price, 2) != o.Price || o.SuggestedPrice is < 0 or > 9999999999.99m || (o.SuggestedPrice.HasValue && decimal.Round(o.SuggestedPrice.Value, 2) != o.SuggestedPrice.Value) || o.TemperatureZone is not ("AMBIENT" or "CHILLED" or "FROZEN") || (o.ShippingMethodIds ?? []).Any(x => x <= 0) || (o.ShippingMethodIds ?? []).Distinct().Count() != (o.ShippingMethodIds?.Length ?? 0)) || stock.Options!.Select(x => x.Units).Distinct().Count() != stock.Options!.Count)
                 return BadRequest(new { message = "請檢查購買數量、售價及物流設定。" });
             string Label(KeyValuePair<string, object> x) => x.Key switch {
-                "lengthCm" => $"{x.Value}cm", "color" or "size" or "pellet" or "model" => $"{x.Value}",
+                "lengthCm" => $"{x.Value}cm", "pairCount" => $"{x.Value}對", "color" or "size" or "pellet" or "model" => $"{x.Value}",
                 "largePelletPack" => $"{x.Value}包（大顆粒）", "smallPelletPack" => $"{x.Value}包（小顆粒）",
                 "pack" => $"{x.Value}包", "bottle" => $"{x.Value}瓶", "singleHole" => $"{x.Value}型（單孔）", "doubleHole" => $"{x.Value}型（雙孔）",
                 "watt" => $"{x.Value}W", "litre" => $"{x.Value}L", "foot" => $"{x.Value}尺",

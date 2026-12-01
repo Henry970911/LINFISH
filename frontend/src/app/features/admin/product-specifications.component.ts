@@ -78,6 +78,8 @@ export class ProductSpecificationsComponent {
 
   readonly fish: SpecField[] = [
     {key:'lengthCm',label:'尺寸',unit:'cm',min:0.1,max:500,step:0.1},
+    {key:'pairCount',label:'對數',unit:'對',min:1,max:100000000,step:1},
+    {key:'size',label:'尺寸',type:'select',options:['S','M','L','XL','XXL']},
   ];
   readonly equipment: SpecField[] = [
     {key:'size',label:'尺寸',type:'select',options:['S','M','L','XL','XXL']},
@@ -98,7 +100,7 @@ export class ProductSpecificationsComponent {
   ];
   get fields(): SpecField[] { return this.category === 'FISI' ? this.fish : this.category === 'AQUI' ? [...this.equipment, ...(this.rows.some(r => r.attributes['singleHole'] != null || r.attributes['doubleHole'] != null) ? [{key:'singleHole',label:'舊單孔型號',unit:'型'}, {key:'doubleHole',label:'舊雙孔型號',unit:'型'}] : [])] : this.category === 'FEEI' ? this.feed : []; }
   exampleFor(unit?: string): string {
-    const examples: Record<string, string> = { cm: '5', cc: '500', W: '10', L: '2', 尺: '2', 型: '1', g: '100', ml: '500', kg: '1' };
+    const examples: Record<string, string> = { cm: '5', 對: '1', cc: '500', W: '10', L: '2', 尺: '2', 型: '1', g: '100', ml: '500', kg: '1' };
     return `例：${unit ? (examples[unit] ?? '1') : '1'}`;
   }
   get allocated(): number { return this.rows.reduce((sum,row)=>sum+(Number(row.stock)||0),0); }

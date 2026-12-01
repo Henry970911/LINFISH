@@ -10,7 +10,7 @@ public sealed class StorageCleanupService(AppDbContext db,ProductImageService im
  {
   if(string.IsNullOrWhiteSpace(key))return;
   if(key.StartsWith("db-images/",StringComparison.Ordinal)){
-   await using var remove=new NpgsqlCommand("delete from cmepms.product_image_data d where d.object_key=@key and not exists(select 1 from cmepms.product_image i where i.object_key=d.object_key) and not exists(select 1 from cmepms.product_sku s where s.image_key=d.object_key)",connection,tx);
+   await using var remove=new NpgsqlCommand("delete from cmepms.product_image_data d where d.object_key=@key and not exists(select 1 from cmepms.product_image i where i.object_key=d.object_key) and not exists(select 1 from cmepms.product_sku s where s.image_key=d.object_key) and not exists(select 1 from cmepms.order_item oi where oi.image_key=d.object_key)",connection,tx);
    remove.Parameters.AddWithValue("key",key);await remove.ExecuteNonQueryAsync(ct);return;
   }
   if(!key.StartsWith("linfish-products/",StringComparison.Ordinal))return;
@@ -25,7 +25,7 @@ public sealed class StorageCleanupService(AppDbContext db,ProductImageService im
  {
   var connection=(NpgsqlConnection)db.Database.GetDbConnection();await connection.OpenAsync(ct);await using var tx=await connection.BeginTransactionAsync(ct);
   await using var next=new NpgsqlCommand("select object_key from cmepms.storage_cleanup where next_attempt<=now() order by next_attempt for update skip locked limit 1",connection,tx);var key=await next.ExecuteScalarAsync(ct) as string;if(key is null)return;
-  await using var check=new NpgsqlCommand("select exists(select 1 from cmepms.product_image where object_key=@key union all select 1 from cmepms.product_sku where image_key=@key)",connection,tx);check.Parameters.AddWithValue("key",key);var referenced=(bool)(await check.ExecuteScalarAsync(ct))!;
+  await using var check=new NpgsqlCommand("select exists(select 1 from cmepms.product_image where object_key=@key union all select 1 from cmepms.product_sku where image_key=@key union all select 1 from cmepms.order_item where image_key=@key)",connection,tx);check.Parameters.AddWithValue("key",key);var referenced=(bool)(await check.ExecuteScalarAsync(ct))!;
   if(!referenced){try{await images.Delete(key,ct);}catch(Exception e) when(e is not OperationCanceledException){await using var retry=new NpgsqlCommand("update cmepms.storage_cleanup set attempts=attempts+1,next_attempt=now()+interval '5 minutes',last_error='儲存服務暫時無法刪除，將重試' where object_key=@key",connection,tx);retry.Parameters.AddWithValue("key",key);await retry.ExecuteNonQueryAsync(ct);await tx.CommitAsync(ct);return;}}
   await using var done=new NpgsqlCommand("delete from cmepms.storage_cleanup where object_key=@key",connection,tx);done.Parameters.AddWithValue("key",key);await done.ExecuteNonQueryAsync(ct);await tx.CommitAsync(ct);
  }

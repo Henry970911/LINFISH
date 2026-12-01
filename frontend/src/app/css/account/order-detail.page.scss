@@ -87,6 +87,7 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.item-icon img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
 .item-description small,
 .progress-entry small {
   color: #82918c;

@@ -64,7 +64,7 @@ public sealed class AdminCommerceController(AppDbContext db, ProductImageService
         await using var cmd = new NpgsqlCommand("""
             select p.id,p.product_no,p.category_id,p.product_name,p.description,p.status,c.category_name,c.pro_no,
                    (select i.object_key from cmepms.product_image i where i.product_id=p.id order by i.is_main desc,i.sort_order,i.id limit 1),
-                   s.minimum_price,s.maximum_price,(select coalesce(sum(pi.stock_qty),0) from cmepms.product_inventory pi where pi.product_id=p.id),p.video_url,p.variation_name,p.variation_mode,p.uses_shared_inventory,p.is_weekly_featured
+                   s.minimum_price,s.maximum_price,(select coalesce(sum(pi.stock_qty),0) from cmepms.product_inventory pi where pi.product_id=p.id and exists(select 1 from cmepms.product_sku ps where ps.inventory_id=pi.id and not ps.is_deleted)),p.video_url,p.variation_name,p.variation_mode,p.uses_shared_inventory,p.is_weekly_featured
             from cmepms.product p join cmepms.product_category c on c.id=p.category_id            left join lateral (select min(price) minimum_price,max(price) maximum_price from cmepms.product_sku where product_id=p.id and is_active) s on true
             where not p.is_deleted order by p.id desc
             """, Connection);

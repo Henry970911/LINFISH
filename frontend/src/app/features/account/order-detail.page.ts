@@ -40,7 +40,7 @@ import { orderStatusName } from './order-status';
                 <h2>商品明細</h2>
                 @for (item of d.items; track item.id) {
                   <div class="order-item">
-                    <div class="item-icon" aria-hidden="true">▧</div>
+                    <div class="item-icon">@if(item.imageUrl){<img [src]="item.imageUrl" [alt]="item.productName + ' ' + item.skuName" />}@else{<span aria-hidden="true">▧</span>}</div>
                     <div class="item-description">
                       <strong>{{ item.productName }}</strong
                       ><small>{{ item.skuName }} · 數量 {{ item.quantity }}</small>

@@ -661,7 +661,7 @@ export class AdminCommercePageComponent implements OnDestroy {
         .filter(([, v]) => v !== null && v !== '')
         .map(
           ([key, value]) =>
-            `${value}${({ lengthCm: ' cm', cc: ' cc', watt: ' W', litre: ' L', foot: ' 尺', g: ' g', kg: ' kg', ml: ' ml' } as Record<string, string>)[key] ?? ''}`,
+            `${value}${({ lengthCm: ' cm', pairCount: ' 對', cc: ' cc', watt: ' W', litre: ' L', foot: ' 尺', g: ' g', kg: ' kg', ml: ' ml' } as Record<string, string>)[key] ?? ''}`,
         )
         .join(' / ') || '標準規格'
     );
@@ -791,7 +791,7 @@ export class AdminCommercePageComponent implements OnDestroy {
       this.busy.set(false);
     }
   }
-  private validateNewProduct(): string[] {
+  private validateProduct(includeInventory: boolean): string[] {
     const issues: string[] = [];
     if (!this.form.productName.trim()) issues.push('請填寫商品名稱。');
     if (!this.mainCategory) issues.push('請選擇商品主分類。');
@@ -801,6 +801,7 @@ export class AdminCommercePageComponent implements OnDestroy {
       try { if (new URL(this.form.videoUrl.trim()).protocol !== 'https:') throw new Error(); }
       catch { issues.push('影片連結必須是有效的 HTTPS 網址。'); }
     }
+    if (!includeInventory) return issues;
     if (this.inventoryTotal === null || !Number.isInteger(this.inventoryTotal) || this.inventoryTotal < 0)
       issues.push('商品總數須填寫 0 或以上的整數。');
     if (!this.inventoryRows.length) issues.push('請至少新增一筆商品規格。');
@@ -808,6 +809,7 @@ export class AdminCommercePageComponent implements OnDestroy {
     this.inventoryRows.forEach((row, index) => {
       const prefix = `規格 ${index + 1}`;
       if (Object.values(row.attributes).some(value => typeof value === 'number' && (!Number.isFinite(value) || value <= 0))) issues.push(`${prefix}：已填寫的規格數值必須大於 0。`);
+      if (row.attributes['pairCount'] != null && (!Number.isInteger(row.attributes['pairCount']) || Number(row.attributes['pairCount']) < 1)) issues.push(`${prefix}：對數必須是 1 或以上的整數。`);
       if (row.stock === null || !Number.isInteger(row.stock) || row.stock < 0) issues.push(`${prefix}：請填寫 0 或以上的整數庫存。`);
       else allocated += row.stock;
       if (new Set(row.options.map(o => o.units).filter(v => v !== null)).size !== row.options.filter(o => o.units !== null).length) issues.push(`${prefix}：購買數量不可重複。`);
@@ -829,12 +831,12 @@ export class AdminCommercePageComponent implements OnDestroy {
   }
   async saveProduct(dialog?: HTMLDialogElement, successDialog?: HTMLDialogElement) {
     if (this.busy()) return;
-    if (!this.editingId) {
-      this.validationIssues = this.validateNewProduct();
-      if (this.validationIssues.length) { dialog?.showModal(); return; }
-    }
+    this.validationIssues = this.validateProduct(!this.editingId || !!this.selected()?.usesSharedInventory);
+    if (this.validationIssues.length) { dialog?.showModal(); return; }
     if (this.priceRowsDirty) {
       this.message.set('請先儲存或取消價格與庫存的變更。');
+      this.validationIssues = [this.message()];
+      dialog?.showModal();
       return;
     }
     this.busy.set(true);
@@ -961,6 +963,7 @@ export class AdminCommercePageComponent implements OnDestroy {
       const saved = this.products().find((p) => p.id === id);
       if (!saved) {
         this.message.set('商品已儲存，但重新載入失敗，請回到列表確認。');
+        this.validationIssues = [this.message()]; dialog?.showModal();
         return;
       }
       this.form.productNo = saved.productNo;
@@ -970,11 +973,13 @@ export class AdminCommercePageComponent implements OnDestroy {
           this.form.status = saved.status;
           this.message.update((m) => `商品已儲存但尚未上架。${m}`);
         }
+        this.validationIssues = [this.message()]; dialog?.showModal();
         return;
       }
       if (!(await this.processSpecImages(id, pendingSpecRows))) {
         this.form.status = saved.status;
         this.message.update((m) => `商品與規格已儲存，部分規格圖片尚未上傳。${m}`);
+        this.validationIssues = [this.message()]; dialog?.showModal();
         return;
       }
       if ((creating && wantedStatus !== 'DRAFT') || deferActivation) {
@@ -991,6 +996,7 @@ export class AdminCommercePageComponent implements OnDestroy {
           this.fail(e);
           this.form.status = saved.status;
           this.message.update((m) => `商品及規格已儲存，但上架未完成：${m}`);
+          this.validationIssues = [this.message()]; dialog?.showModal();
           return;
         }
       } else if (creating) this.message.set('商品與規格已儲存為草稿。');
@@ -1017,7 +1023,7 @@ export class AdminCommercePageComponent implements OnDestroy {
       }
     } catch (e) {
       this.fail(e);
-      if (creating && !this.editingId && dialog) {
+      if (dialog) {
         this.validationIssues = [this.message()];
         dialog.showModal();
       }
