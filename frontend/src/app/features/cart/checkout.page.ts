@@ -6,9 +6,10 @@ import { Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { StoreService } from '../../core/services/store.service';
+import { DeliveryNoticeComponent } from '../../shared/components/delivery-notice.component';
 
 @Component({
- selector:'app-checkout-page', standalone:true, imports:[CurrencyPipe,FormsModule,RouterLink],
+ selector:'app-checkout-page', standalone:true, imports:[CurrencyPipe,FormsModule,RouterLink,DeliveryNoticeComponent],
  template:`
 <section class="page-hero page-hero--compact checkout-flow-hero">
  <div class="container"><div><span class="eyebrow">CHECKOUT</span><h1>填寫資料</h1></div>
@@ -20,7 +21,7 @@ import { StoreService } from '../../core/services/store.service';
  <label>收件人<input name="name" [(ngModel)]="form.name" maxlength="100" required /></label>
  <label>電話<input name="phone" [(ngModel)]="form.phone" maxlength="30" required /></label>
  <label class="full">收件地址<input name="address" [(ngModel)]="form.address" maxlength="500" required /></label>
- </div><p>訂單成立後可查看轉帳帳戶並提交轉出帳號後四碼，管理員核對後確認付款。</p><p>宅配提醒：開箱請全程錄影，如有問題請於收到貨一小時內聯繫官方 LINE 客服。<a routerLink="/info/shipping" target="_blank">查看完整宅配須知 →</a></p></section></div>
+ </div><p class="payment-notice">訂單成立後可查看轉帳帳戶並提交轉出帳號後四碼，管理員核對後確認付款。</p></section><app-delivery-notice /></div>
  <aside class="order-summary checkout-order-summary">
   <h2>訂單摘要</h2>
   <div class="summary-items">
@@ -43,6 +44,11 @@ import { StoreService } from '../../core/services/store.service';
  @if(error()){<div class="error-toast" role="alert">{{error()}}</div>}
 </form></section>`,
  styles: [`
+ .checkout-form .form-grid label { font-size: 14px; }
+ .payment-notice { margin-top: 1em; }
+ @media (min-width: 821px) {
+  .checkout-form { align-self: stretch; grid-template-rows: auto 1fr; }
+ }
  .checkout-order-summary > h2 { margin-bottom: 20px; }
  .checkout-order-summary > div.summary-items, .checkout-order-summary > div.summary-amounts, .checkout-order-summary > div.summary-actions { display: grid; grid-template-columns: minmax(0, 1fr); justify-content: stretch; padding: 0; font-size: 14px; }
  .summary-items { gap: 12px; padding-bottom: 18px !important; border-bottom: 1px solid #e4eae7; }

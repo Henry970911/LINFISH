@@ -10,7 +10,6 @@ import { StoreService } from '../../core/services/store.service';
   template: `
     <div class="announcement">
       <span>週一至週五宅配（六日訂單順延至下週一配送）</span>
-      <span class="announcement__center">滿 NT$1,200 享本島常溫免運</span>
       <a routerLink="/info/shipping">配送須知 →</a>
     </div>
 

@@ -176,7 +176,7 @@ export const routes: Routes = [
     data: { mode: 'forgot' },
     loadComponent: () => import('./features/auth/auth.page').then((m) => m.AuthPageComponent),
   },
-  // 會員註冊／登入只使用本站後端 API，不設 Email callback route。
+  { path: 'reset-password', title: '重設密碼｜魚軒水族館', data: { mode: 'reset' }, loadComponent: () => import('./features/auth/auth.page').then((m) => m.AuthPageComponent) },
   {
     path: 'admin',
     component: AdminLayoutComponent,

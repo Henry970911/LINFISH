@@ -3,7 +3,8 @@ namespace LinfishAppcation.Dtos;
 public sealed record RegisterRequest(
     string? Name,
     string? Email,
-    string? Password);
+    string? Password,
+    string? Phone = null);
 
 public sealed record LoginRequest(
     string? Email,

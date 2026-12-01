@@ -110,14 +110,25 @@ h1 {
   color: #809089;
   font-size: 11px;
 }
+.ops-carousel { position:relative; margin:22px 0; }
 .ops-module-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  display: flex;
   gap: 16px;
-  margin: 22px 0;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  padding: 4px 0;
 }
+.ops-module-grid::-webkit-scrollbar { display:none; }
+.ops-carousel__arrow { position:absolute; z-index:1; top:50%; transform:translateY(-50%); width:34px; height:34px; border:1px solid #cdded5; border-radius:50%; background:#fff; color:#17674f; box-shadow:0 3px 12px #1733281c; font-size:23px; line-height:1; cursor:pointer; }
+.ops-carousel__arrow--prev { left:-17px; }
+.ops-carousel__arrow--next { right:-17px; }
+.ops-carousel__arrow:focus-visible { outline:3px solid #35a777; outline-offset:2px; }
 .ops-module-card {
   display: flex;
+  flex: 0 0 calc((100% - 48px) / 4);
+  min-width: 0;
+  scroll-snap-align: start;
   min-height: 230px;
   flex-direction: column;
   justify-content: space-between;
@@ -132,6 +143,8 @@ h1 {
     border-color 160ms ease,
     box-shadow 160ms ease;
 }
+@media (max-width: 950px) { .ops-module-card { flex-basis:calc((100% - 16px) / 2); } }
+@media (max-width: 500px) { .ops-module-card { flex-basis:100%; } .ops-carousel { margin-inline:12px; } }
 .ops-module-card:hover {
   transform: translateY(-3px);
   border-color: #9dd8bf;

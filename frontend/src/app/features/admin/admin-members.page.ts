@@ -20,7 +20,7 @@ interface PendingChange { member: AdminMember; kind: 'tier' | 'status'; }
       <form class="members-filters" (ngSubmit)="search()">
         <label>搜尋會員<input name="keyword" [(ngModel)]="keyword" maxlength="100" placeholder="姓名、會員編號、Email 或電話" /></label>
         <label>會員等級<select name="tier" [(ngModel)]="tier"><option value="">全部等級</option><option value="Regular">一般會員</option><option value="VIP">VIP 會員</option></select></label>
-        <label>帳號狀態<select name="status" [(ngModel)]="status"><option value="">全部狀態</option><option value="1">啟用</option><option value="0">停用</option></select></label>
+        <label>帳號狀態<select name="status" [(ngModel)]="status"><option value="">全部狀態</option><option value="1">啟用</option><option value="0">不啟用</option></select></label>
         <button class="admin-primary-btn" type="submit" [disabled]="loading()">搜尋</button>
       </form>
       @if (message()) { <p class="members-message" role="status">{{ message() }}</p> }
@@ -35,12 +35,14 @@ interface PendingChange { member: AdminMember; kind: 'tier' | 'status'; }
             @for (member of members(); track member.id) {
               <tr>
                 <td>{{ member.userNo }}</td><td>{{ member.userName }}</td><td>{{ member.email || '—' }}</td><td>{{ member.userPhone || '—' }}</td>
-                <td>{{ tierLabel(member.tier) }}</td>
+                <td><span class="member-tier" [class.tier-admin]="member.tier.toLowerCase() === 'admin'" [class.tier-regular]="member.tier.toLowerCase() === 'regular'" [class.tier-vip]="member.tier.toLowerCase() === 'vip'">{{ tierLabel(member.tier) }}</span></td>
                 <td><span class="member-status" [class.is-inactive]="member.status !== 1 || member.deleteRequested">{{ statusLabel(member) }}</span></td>
                 <td>{{ member.createdAt | date:'yyyy/MM/dd' }}</td>
                 <td><div class="members-actions">
-                  <button type="button" [disabled]="busy() || member.deleteRequested || !canManageTier(member)" (click)="prepare(member, 'tier', confirmDialog)">{{ member.tier === 'VIP' ? '設為一般' : '設為 VIP' }}</button>
+                  @if (canManageTier(member)) {
+                  <button type="button" [disabled]="busy() || member.deleteRequested" (click)="prepare(member, 'tier', confirmDialog)">{{ member.tier === 'VIP' ? '設為一般' : '設為 VIP' }}</button>
                   <button type="button" [disabled]="busy() || member.deleteRequested || !canManageTier(member) || (member.status !== 0 && member.status !== 1)" (click)="prepare(member, 'status', confirmDialog)">{{ member.status === 1 ? '停用' : '啟用' }}</button>
+                  } @else { <span>—</span> }
                 </div></td>
               </tr>
             }
@@ -70,8 +72,12 @@ interface PendingChange { member: AdminMember; kind: 'tier' | 'status'; }
     .members-table { width:100%; min-width:1050px; border-collapse:collapse; text-align:left; font-size:13px; }
     .members-table th, .members-table td { padding:14px 10px; border-bottom:1px solid #e5ebe8; vertical-align:middle; }
     .members-table th { color:#647c75; font-weight:700; background:#f7faf8; }
-    .member-status { display:inline-block; padding:4px 9px; border-radius:999px; background:#e6f5eb; color:#26784c; white-space:nowrap; }
-    .member-status.is-inactive { background:#f6ece8; color:#9d5144; }
+    .member-tier { display:inline-flex; align-items:center; padding:4px 10px; border:1px solid #d7e1dc; border-radius:999px; background:#f7faf8; color:#506d62; font-weight:700; white-space:nowrap; }
+    .tier-admin { color:#a83c39; border-color:#e8b8b1; background:#fff4f2; }
+    .tier-regular { color:#26784c; border-color:#a8d9bc; background:#eff9f2; }
+    .tier-vip { color:#a75b16; border-color:#ecc28d; background:#fff7ea; }
+    .member-status { display:inline-block; padding:4px 9px; border:1px solid #bde2ca; border-radius:999px; background:#e6f5eb; color:#26784c; white-space:nowrap; }
+    .member-status.is-inactive { border-color:#e8b8b1; background:#fff4f2; color:#a83c39; }
     .members-actions { display:flex; gap:8px; white-space:nowrap; }
     .members-actions button, .members-pagination button { padding:7px 10px; border:1px solid #d1dfd8; border-radius:7px; background:#fff; color:#164d4e; cursor:pointer; }
     button:disabled { opacity:.5; cursor:not-allowed; }
@@ -99,8 +105,8 @@ export class AdminMembersPageComponent {
 
   constructor() { void this.load(); }
   totalPages(): number { return Math.max(1, Math.ceil(this.total() / this.pageSize)); }
-  tierLabel(tier: string): string { return tier === 'VIP' ? 'VIP 會員' : tier === 'Regular' ? '一般會員' : tier || '未設定'; }
-  statusLabel(member: AdminMember): string { return member.deleteRequested ? '申請刪除中' : member.status === 1 ? '啟用' : member.status === 0 ? '停用' : `狀態 ${member.status}`; }
+  tierLabel(tier: string): string { switch (tier?.toLowerCase()) { case 'admin': return '管理員'; case 'vip': return 'VIP 會員'; case 'regular': return '一般會員'; default: return tier || '未設定'; } }
+  statusLabel(member: AdminMember): string { return member.deleteRequested ? '申請刪除中' : member.status === 1 ? '啟用' : member.status === 0 ? '不啟用' : `狀態 ${member.status}`; }
   canManageTier(member: AdminMember): boolean { return member.tier === 'Regular' || member.tier === 'VIP'; }
   search(): void { this.page.set(1); this.message.set(''); void this.load(); }
   changePage(delta: number): void { this.page.update(page => Math.min(this.totalPages(), Math.max(1, page + delta))); void this.load(); }
@@ -135,7 +141,9 @@ export class AdminMembersPageComponent {
       : {status: member.status === 1 ? 0 : 1, expectedStatus: member.status};
     try {
       await firstValueFrom(this.http.patch(`${this.base}/${member.id}/${kind}`, body));
-      dialog.close(); this.pending.set(null); this.message.set('會員資料已更新。'); await this.load();
+      dialog.close(); this.pending.set(null); this.message.set('會員資料已更新。');
+      if (kind === 'status' && this.status) this.status = '';
+      await this.load();
     } catch (error) {
       dialog.close(); this.pending.set(null);
       await this.load();

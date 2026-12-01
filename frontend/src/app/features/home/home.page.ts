@@ -15,6 +15,20 @@ import { ProductCardComponent } from '../../shared/components/product-card.compo
           [src]="slide" [alt]="activeSlide() === i ? '魚軒水族門市照片 ' + (i + 1) : ''"
           [attr.aria-hidden]="activeSlide() !== i" [attr.fetchpriority]="i === 0 ? 'high' : 'low'" />
       }
+      <div class="lobby-shade" aria-hidden="true"></div>
+      <div class="lobby-connect">
+        <div class="lobby-connect__intro"><span>STAY CONNECTED</span><h1>與魚軒保持聯繫</h1><p>掃描或點選加入，讓我們陪你探索水族世界。</p></div>
+        <div class="lobby-connect__links">
+          <a href="https://lin.ee/lXZexVN" target="_blank" rel="noopener noreferrer" aria-label="加入官方 LINE 客服">
+            <img src="images/line-official-qr.jpg" alt="官方 LINE QR Code" />
+            <span><b>官方 LINE</b><small>商品諮詢・售後服務</small><strong>加入好友 →</strong></span>
+          </a>
+          <a href="https://line.me/ti/g2/Wxj8zypAWdvqmIbEoGOrczQ8_e3omN9UUdCuUQ?utm_source=invitation&amp;utm_medium=link_copy&amp;utm_campaign=default" target="_blank" rel="noopener noreferrer" aria-label="加入魚軒水族社群">
+            <img src="images/line-community-qr.jpg" alt="魚軒水族社群 QR Code" />
+            <span><b>魚軒水族社群</b><small>新魚快報・活動優惠</small><strong>加入社群 →</strong></span>
+          </a>
+        </div>
+      </div>
       <button class="lobby-carousel__arrow lobby-carousel__arrow--previous" type="button"
         aria-label="上一張照片" (click)="move(-1)">‹</button>
       <button class="lobby-carousel__arrow lobby-carousel__arrow--next" type="button"
@@ -154,6 +168,21 @@ import { ProductCardComponent } from '../../shared/components/product-card.compo
     </section>
   `,
   styles: [`
+    .lobby-shade { position: absolute; inset: 0; background: linear-gradient(90deg, rgba(5, 37, 37, .32), rgba(5, 37, 37, .62)); pointer-events: none; }
+    .lobby-connect { position: absolute; z-index: 1; top: 24px; right: 24px; width: min(520px, 43%); padding: 26px; border: 1px solid #ffffff45; border-radius: 20px; background: rgba(8, 57, 57, .86); box-shadow: 0 18px 55px #001f1d66; color: white; }
+    .lobby-connect__intro > span { color: #ffac99; font-size: 11px; font-weight: 800; letter-spacing: .16em; }
+    .lobby-connect h1 { margin: 8px 0; font-size: clamp(24px, 2.4vw, 34px); line-height: 1.25; }
+    .lobby-connect p { margin: 0 0 18px; color: #c8e1da; font-size: 13px; line-height: 1.6; }
+    .lobby-connect__links { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .lobby-connect__links a { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 10px; border: 1px solid #ffffff35; border-radius: 12px; background: #ffffff10; color: white; }
+    .lobby-connect__links a:hover, .lobby-connect__links a:focus-visible { background: #ffffff24; outline: 2px solid #9de3ba; outline-offset: 2px; }
+    .lobby-connect__links img { flex: 0 0 78px; width: 78px; height: 78px; object-fit: contain; border-radius: 7px; background: white; }
+    .lobby-connect__links span { min-width: 0; display: grid; gap: 5px; }
+    .lobby-connect__links b { font-size: 14px; }
+    .lobby-connect__links small { color: #d2e8df; font-size: 11px; line-height: 1.4; }
+    .lobby-connect__links strong { color: #9de3ba; font-size: 11px; }
+    @media (max-width: 900px) { .lobby-connect { width: min(480px, 75%); padding: 18px; } .lobby-connect__links img { width: 64px; height: 64px; flex-basis: 64px; } }
+    @media (max-width: 600px) { .lobby-carousel { aspect-ratio: auto; min-height: 480px; } .lobby-connect { top: 20px; left: 48px; right: 48px; width: auto; padding: 18px; } .lobby-connect__links { grid-template-columns: 1fr; } .lobby-connect__links img { width: 72px; height: 72px; flex-basis: 72px; } }
     .featured-section { padding: 24px 0; }
     .featured-section > .container { width: calc(100% - 48px); }
     .featured-section .section-heading { margin: 0 0 8px 52px; }

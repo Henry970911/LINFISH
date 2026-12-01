@@ -7,6 +7,13 @@
   background: #f1f8f4;
   color: #244239;
 }
+@media (min-width: 821px) {
+  :host-context(.checkout-form) .delivery-notice {
+    box-sizing: border-box;
+    height: 100%;
+    margin: 0;
+  }
+}
 .delivery-notice__eyebrow {
   color: #39795c;
   font-size: 12px;

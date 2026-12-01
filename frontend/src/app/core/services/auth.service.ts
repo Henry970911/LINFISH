@@ -88,7 +88,10 @@ export class AuthService {
     queueMicrotask(() => void this.restoreSession());
   }
 
-  async signUp(name: string, email: string, password: string): Promise<RegisterResponse> {
+  async forgotPassword(email: string): Promise<void> { await firstValueFrom(this.http.post(`${environment.apiBaseUrl}/auth/forgot-password`, { email })); }
+  async resetPassword(token: string, password: string): Promise<void> { await firstValueFrom(this.http.post(`${environment.apiBaseUrl}/auth/reset-password`, { token, password })); }
+
+  async signUp(name: string, email: string, password: string, phone = ''): Promise<RegisterResponse> {
     const response = await firstValueFrom(
       this.http.post<RegisterResponse>(
         `${environment.apiBaseUrl}/auth/register`,
@@ -96,6 +99,7 @@ export class AuthService {
           name: name.trim(),
           email: email.trim().toLowerCase(),
           password,
+          phone: phone.trim(),
         },
         { withCredentials: true },
       ),

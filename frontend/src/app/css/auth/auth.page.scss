@@ -6,11 +6,14 @@
   border-radius: 8px;
   font-size: 13px;
 }
+.auth-form .password-hint { color:#a73535; font-size:12px; line-height:1.5; font-weight:400; }
 
 button:disabled {
   cursor: wait;
   opacity: 0.65;
 }
+.auth-form label.terms { display: flex; justify-content: flex-start; align-items: center; gap: 10px; font-size: 14px !important; line-height: 1.5; }
+.auth-form label.terms input[type='checkbox'] { flex: 0 0 18px; width: 18px; height: 18px; min-height: 0; margin: 0; padding: 0; }
 /* 登入及註冊頁共用的聯絡資訊。 */
 .auth-visual {
   padding: 48px clamp(28px, 4vw, 64px);

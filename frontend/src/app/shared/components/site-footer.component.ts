@@ -37,8 +37,7 @@ import { RouterLink } from '@angular/router';
           <h3>開始逛逛</h3>
           <a routerLink="/catalog">所有商品</a
           ><a routerLink="/catalog" [queryParams]="{ view: 'new' }">本週新品</a
-          ><a routerLink="/catalog" [queryParams]="{ category: 'tropical-fish' }">觀賞魚</a
-          ><a routerLink="/catalog" [queryParams]="{ category: 'plants' }">水草造景</a>
+          ><a routerLink="/catalog" [queryParams]="{ category: 'tropical-fish' }">觀賞魚</a>
         </div>
         <div>
           <h3>購物協助</h3>

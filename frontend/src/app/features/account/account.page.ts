@@ -20,7 +20,7 @@ import { Product } from '../../core/models/store.models';
       <div class="container">
         <div>
           <span class="eyebrow eyebrow--light">我的會員中心</span>
-          <h1>午安，{{ displayName }}</h1>
+          <h1>{{ sectionTitle }}</h1>
           <p>照顧好魚缸，也照顧好每一次選擇。</p>
         </div>
         <div class="member-card">
@@ -255,6 +255,9 @@ export class AccountPageComponent implements OnInit {
   }
 
   readonly section = (this.route.snapshot.data['section'] ?? 'overview') as string;
+  get sectionTitle(): string {
+    return ({ overview: '帳戶總覽', orders: '訂單紀錄', profile: '個人資料', favorites: '收藏清單' } as Record<string, string>)[this.section] ?? '會員中心';
+  }
 
   // 2026-11-27：列表及進行中訂單包含 20 核對中。
   readonly statusName = orderStatusName;

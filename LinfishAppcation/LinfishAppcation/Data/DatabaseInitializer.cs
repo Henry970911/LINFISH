@@ -31,6 +31,32 @@ public static class DatabaseInitializer
                 on cmbase.ogcusr (lower(usr_mail))
                 where usr_mail is not null;
 
+            create table if not exists cmbase.ogc_password_reset
+            (
+                token_hash char(64) primary key,
+                usr_id uuid not null references cmbase.ogcusr(id) on delete cascade,
+                created_at timestamptz not null,
+                expires_at timestamptz not null,
+                used_at timestamptz null
+            );
+            create index if not exists ix_password_reset_user_created
+                on cmbase.ogc_password_reset (usr_id, created_at desc);
+
+            create table if not exists cmepms.order_notification_outbox
+            (
+                id bigint generated always as identity primary key,
+                order_id bigint not null,
+                recipient_email varchar(320) not null,
+                subject text not null,
+                body text not null,
+                created_at timestamptz not null default now(),
+                next_attempt_at timestamptz not null default now(),
+                sent_at timestamptz null,
+                attempts integer not null default 0
+            );
+            create index if not exists ix_order_notification_pending
+                on cmepms.order_notification_outbox (next_attempt_at, id) where sent_at is null;
+
             -- 登入狀態獨立於會員主表。Refresh Token 只保存雜湊值，
             -- 登出、閒置逾時或絕對期限到達後，後端可立即撤銷 Session。
             create table if not exists cmbase.ogcsession
@@ -52,6 +78,16 @@ public static class DatabaseInitializer
 
             create index if not exists ix_ogcsession_usr_id
                 on cmbase.ogcsession (usr_id);
+
+            create table if not exists cmbase.ogclogin
+            (
+                id bigint generated always as identity primary key,
+                usr_no character varying(20) not null,
+                email character varying(320) not null,
+                login_date timestamp with time zone not null
+            );
+            create index if not exists ix_ogclogin_usr_no_date
+                on cmbase.ogclogin (usr_no, login_date desc);
 
             create index if not exists ix_ogcsession_active
                 on cmbase.ogcsession (absolute_expires_date)

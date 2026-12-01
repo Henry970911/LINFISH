@@ -18,7 +18,7 @@ import { FormsModule } from '@angular/forms';
         </div>
         <div class="contact-method">
           <span>MAIL</span>
-          <div><b>Email 客服</b><small>hello&#64;linfish.tw</small></div>
+          <div><b>Email 客服</b><small>yuxuanfish7559&#64;gmail.com</small></div>
         </div>
         <div class="service-hours">
           <b>營業時間</b>
@@ -68,5 +68,9 @@ import { FormsModule } from '@angular/forms';
       </form>
     </div>
   </section>`,
+  styles: [`
+    .contact-form label { min-width: 0; }
+    .contact-form textarea { resize: vertical; max-width: 100%; }
+  `],
 })
 export class ContactPageComponent {}

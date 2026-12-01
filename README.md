@@ -31,3 +31,17 @@
 - [2026-11-23 資料表變動紀錄](docs/LINFISH_2026-11-23_資料表變動.docx)
 
 正式營運前應以獨立測試環境驗證權限、付款與稅務規則、並行庫存、還原與部署安全；目前付款和退款均為人工紀錄，沒有串接金流。
+# 密碼重設寄信設定
+
+忘記密碼使用 Gmail SMTP 寄出 30 分鐘有效的一次性連結；會員可以使用任何電子郵件服務收信。後端設定以下環境變數（密碼請勿提交至版本控制）：
+
+```text
+PasswordReset__SenderEmail=寄件的 Gmail 地址
+PasswordReset__SmtpUsername=寄件的 Gmail 地址
+PasswordReset__SmtpPassword=Gmail 應用程式密碼
+PasswordReset__FrontendUrl=https://實際網站網址
+```
+
+預設使用 `smtp.gmail.com`、連接埠 `587` 和 STARTTLS，也可透過 `PasswordReset__SmtpHost` 與 `PasswordReset__SmtpPort` 覆寫。本機開發時前端網址可設為 `http://localhost:4200`。Gmail 帳號需要啟用兩步驟驗證並建立應用程式密碼；不要在聊天、程式碼或儲存庫中分享密碼。正式環境部署時請執行 `LinfishAppcation/database/production_update.sql`；開發環境初始化程式會建立密碼重設資料表。重啟後端後，請以測試帳號驗證寄信、重設、過期及舊連結無法重用。
+
+提交轉帳資料後的訂單通知沿用上述 SMTP 設定。管理者收件信箱可透過 `OrderNotifications__AdminEmail` 設定；未設定時使用 `PasswordReset__SenderEmail`。正式環境需執行 `LinfishAppcation/database/production_update.sql`，本機開發環境會由初始化程式建立通知資料表。信件待發佇列及寄送狀態儲存在 `cmepms.order_notification_outbox`；失敗的寄送會每 15 分鐘重試。通知包含訂單與收件資料，應限制資料表的存取權限。SMTP 接受信件不代表收件匣保證收到，意外中斷時可能重複寄送。

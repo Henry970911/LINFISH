@@ -25,7 +25,6 @@ import { RouterLink } from '@angular/router';
           <div>
             <small>PRIMARY OPERATIONS</small>
             <h2>魚軒水族館 管理系統</h2>
-            <p>管理者身分已通過後端角色驗證。</p>
           </div>
         </div>
         <div class="ops-health">
@@ -34,7 +33,9 @@ import { RouterLink } from '@angular/router';
         </div>
       </div>
 
-      <div class="ops-module-grid">
+      <div class="ops-carousel" aria-label="管理功能">
+        <button type="button" class="ops-carousel__arrow ops-carousel__arrow--prev" aria-label="查看前面的管理功能" (click)="moveModules(moduleTrack, -1)">‹</button>
+      <div #moduleTrack class="ops-module-grid">
         @for (module of modules; track module.route) {
           <a class="ops-module-card" [routerLink]="module.route">
             <span class="ops-module-card__code">{{ module.code }}</span>
@@ -43,9 +44,11 @@ import { RouterLink } from '@angular/router';
               <h2>{{ module.title }}</h2>
               <p>{{ module.description }}</p>
             </div>
-            <span class="ops-module-card__footer"> <em></em>模組骨架已就緒 <b>→</b> </span>
+            <span class="ops-module-card__footer"><b>→</b></span>
           </a>
         }
+      </div>
+        <button type="button" class="ops-carousel__arrow ops-carousel__arrow--next" aria-label="查看後面的管理功能" (click)="moveModules(moduleTrack, 1)">›</button>
       </div>
 
       <div class="ops-bottom-grid">
@@ -59,9 +62,9 @@ import { RouterLink } from '@angular/router';
           </div>
           <div class="ops-status-list">
             <div>
-              <span>後端 API</span><b><i></i>已連線</b>
+              <span>連線狀態</span><b><i></i>已連線</b>
             </div>
-            <div><span>會員資料來源</span><b>cmbase.ogcusr</b></div>
+            <div><span>資料來源</span><b>cmbase.ogcusr</b></div>
             <div><span>目前角色</span><b>Admin</b></div>
             <div><span>工作階段</span><b>短效權杖＋自動逾時</b></div>
           </div>
@@ -74,7 +77,7 @@ import { RouterLink } from '@angular/router';
               <h2>本階段範圍</h2>
             </div>
           </div>
-            <p>商品、規格及訂單資料使用資料庫中的資料表。</p>
+          <p>商品、規格及訂單資料使用資料庫中的資料表。</p>
           <span>財務與倉儲功能尚在規劃。</span>
         </section>
       </div>
@@ -84,6 +87,12 @@ import { RouterLink } from '@angular/router';
 })
 export class AdminDashboardPageComponent {
   readonly today = new Date();
+  moveModules(track: HTMLElement, direction: number): void {
+    const card = track.firstElementChild as HTMLElement | null;
+    if (!card) return;
+    const gap = parseFloat(getComputedStyle(track).columnGap) || 0;
+    track.scrollBy({ left: direction * (card.offsetWidth + gap), behavior: 'smooth' });
+  }
   readonly modules = [
     {
       code: 'PD',
@@ -91,6 +100,20 @@ export class AdminDashboardPageComponent {
       title: '商品管理',
       description: '商品主檔、分類、價格與上下架。',
       route: '/admin/products',
+    },
+    {
+      code: 'OR',
+      english: 'ORDERS',
+      title: '訂單管理',
+      description: '查看訂單、付款與出貨狀態。',
+      route: '/admin/orders',
+    },
+    {
+      code: 'TS',
+      english: 'TAX & SHIPPING',
+      title: '稅別與物流',
+      description: '設定稅率、配送方式與運費。',
+      route: '/admin/settings',
     },
     {
       code: 'MB',

@@ -157,6 +157,7 @@ builder.Services.AddHttpContextAccessor();
 builder.Services.AddSingleton<InventoryNotifications>();
 builder.Services.AddScoped<ProductImageService>();
 builder.Services.AddScoped<StorageCleanupService>();
+builder.Services.AddHostedService<OrderNotificationWorker>();
 if (builder.Configuration.GetValue<bool?>("Images:RunCleanupWorker") ?? true)
     builder.Services.AddHostedService<StorageCleanupWorker>();
 builder.Services.AddSingleton<JwtTokenService>();

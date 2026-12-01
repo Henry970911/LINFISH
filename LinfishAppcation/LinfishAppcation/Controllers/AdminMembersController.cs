@@ -29,7 +29,7 @@ public sealed class AdminMembersController(AppDbContext db) : ControllerBase
                 (m.UserEmail != null && EF.Functions.ILike(m.UserEmail, pattern, "\\")) ||
                 (m.UserPhone != null && EF.Functions.ILike(m.UserPhone, pattern, "\\")));
         }
-        if (tier is not null) query = query.Where(m => m.MemberTier == tier);
+        if (tier is not null) query = query.Where(m => m.MemberTier.ToLower() == tier.ToLower());
         if (status.HasValue) query = query.Where(m => m.Status == status.Value);
         const int pageSize = 20;
         var total = await query.CountAsync(ct);

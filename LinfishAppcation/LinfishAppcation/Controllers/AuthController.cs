@@ -31,6 +31,7 @@ public sealed class AuthController(
     {
         var name = request.Name?.Trim() ?? string.Empty;
         var email = NormalizeEmail(request.Email);
+        var phone = request.Phone?.Trim();
 
         if (name.Length is < 1 or > 100)
         {
@@ -39,6 +40,11 @@ public sealed class AuthController(
                 code = "invalid_name",
                 message = "姓名必須介於 1 到 100 個字元。"
             });
+        }
+
+        if (string.IsNullOrWhiteSpace(phone) || phone.Length > 30 || phone.Any(char.IsControl))
+        {
+            return BadRequest(new { code = "invalid_phone", message = "請輸入有效的電話號碼，最多 30 個字元。" });
         }
 
         if (email.Length > 320 || !MailAddress.TryCreate(email, out _))
@@ -50,13 +56,12 @@ public sealed class AuthController(
             });
         }
 
-        if (request.Password is null
-            || request.Password.Length is < 8 or > 128)
+        if (!PasswordPolicy.IsValid(request.Password))
         {
             return BadRequest(new
             {
                 code = "invalid_password",
-                message = "密碼必須介於 8 到 128 個字元。"
+                message = PasswordPolicy.Message
             });
         }
 
@@ -76,29 +81,44 @@ public sealed class AuthController(
             });
         }
 
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        if (!string.IsNullOrEmpty(phone))
+        {
+            /// Serialize registrations for the same phone number until the insert commits.
+            await dbContext.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT pg_advisory_xact_lock(hashtextextended({"register-phone:" + phone}, 0))", cancellationToken);
+            if (await dbContext.Members.AsNoTracking().AnyAsync(
+                item => item.UserPhone != null && item.UserPhone.Trim() == phone, cancellationToken))
+            {
+                return Conflict(new { code = "phone_exists", message = "這個電話號碼已經申請過會員，請直接登入。" });
+            }
+        }
+
         var member = new Member
         {
             Id = Guid.NewGuid(),
             UserNo = await NextMemberNumber(cancellationToken),
             UserName = name,
             UserEmail = email,
+            UserPhone = string.IsNullOrEmpty(phone) ? null : phone,
             MemberTier = "Regular",
             Status = 1,
             CreatedAt = DateTime.UtcNow,
             UpdatedAt = DateTime.UtcNow
         };
 
-        // PasswordHasher 使用 PBKDF2、隨機 Salt 與版本化格式。
-        // ogcusr.usr_pass 永遠只保存不可逆雜湊，不保存或記錄明碼密碼。
+        /// PasswordHasher 使用 PBKDF2、隨機 Salt 與版本化格式。
+        /// ogcusr.usr_pass 永遠只保存不可逆雜湊，不保存或記錄明碼密碼。
         member.PasswordHash = passwordHasher.HashPassword(
             member,
-            request.Password);
+            request.Password!);
 
         dbContext.Members.Add(member);
 
         try
         {
             await dbContext.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
         }
         catch (DbUpdateException exception)
             when (exception.InnerException is PostgresException
@@ -113,41 +133,29 @@ public sealed class AuthController(
             });
         }
 
-        // 註冊只建立會員，不核發 JWT 或 Refresh Token。
-        // 使用者必須回到登入頁再次輸入帳密，成功後才建立 Session。
-        return Ok(new RegisterResponse(
-            "會員註冊成功，請使用剛才設定的帳號密碼登入。",
-            ToDto(member)));
+        /// 註冊只建立會員，不核發 JWT 或 Refresh Token。
+        /// 使用者必須回到登入頁再次輸入帳密，成功後才建立 Session。
+        return Ok(new RegisterResponse("會員註冊成功，請使用剛才設定的帳號密碼登入。", ToDto(member)));
     }
 
     [HttpPost("login"), EnableRateLimiting("auth"), RequestSizeLimit(8192)]
-    public async Task<ActionResult<AuthResponse>> Login(
-        LoginRequest request,
-        CancellationToken cancellationToken)
+    public async Task<ActionResult<AuthResponse>> Login(LoginRequest request, CancellationToken cancellationToken)
     {
         var email = NormalizeEmail(request.Email);
 
-        if (string.IsNullOrWhiteSpace(email) || email.Length > 320
-            || string.IsNullOrEmpty(request.Password) || request.Password.Length > 128)
+        if (string.IsNullOrWhiteSpace(email) || email.Length > 320 || string.IsNullOrEmpty(request.Password) || request.Password.Length > 128)
         {
             return Unauthorized(InvalidCredentials());
         }
 
-        var member = await dbContext.Members
-            .SingleOrDefaultAsync(
-                item => item.UserEmail != null
-                    && item.UserEmail.ToLower() == email,
-                cancellationToken);
+        var member = await dbContext.Members.SingleOrDefaultAsync(item => item.UserEmail != null && item.UserEmail.ToLower() == email, cancellationToken);
 
         if (!CanLogin(member))
         {
             return Unauthorized(InvalidCredentials());
         }
 
-        var verification = passwordHasher.VerifyHashedPassword(
-            member!,
-            member!.PasswordHash!,
-            request.Password);
+        var verification = passwordHasher.VerifyHashedPassword(member!, member!.PasswordHash!, request.Password);
 
         if (verification == PasswordVerificationResult.Failed)
         {
@@ -156,13 +164,13 @@ public sealed class AuthController(
 
         if (verification == PasswordVerificationResult.SuccessRehashNeeded)
         {
-            member.PasswordHash = passwordHasher.HashPassword(
-                member,
-                request.Password);
+            member.PasswordHash = passwordHasher.HashPassword(member, request.Password);
+
             member.UpdatedAt = DateTime.UtcNow;
         }
 
         var now = DateTime.UtcNow;
+
         var session = new AuthSession
         {
             Id = Guid.NewGuid(),
@@ -174,64 +182,68 @@ public sealed class AuthController(
             UserAgent = Limit(Request.Headers.UserAgent.ToString(), 500)
         };
 
-        // 明碼 Refresh Token 只寫入 HttpOnly Cookie；資料庫只保存雜湊。
+        /// 明碼 Refresh Token 只寫入 HttpOnly Cookie；資料庫只保存雜湊。
         var refreshToken = refreshTokenService.Create(session.Id);
+
         session.RefreshTokenHash = refreshToken.Hash;
 
         dbContext.AuthSessions.Add(session);
+
+        dbContext.LoginRecords.Add(new LoginRecord
+        {
+            UserNo = member.UserNo,
+            Email = email,
+            LoggedInAt = now
+        });
+
         await dbContext.SaveChangesAsync(cancellationToken);
 
         WriteRefreshCookie(refreshToken.CookieValue);
+
         return Ok(CreateAuthResponse(member, session));
     }
 
     [HttpPost("refresh"), EnableRateLimiting("session")]
-    public async Task<ActionResult<AuthResponse>> Refresh(
-        CancellationToken cancellationToken)
+    public async Task<ActionResult<AuthResponse>> Refresh(CancellationToken cancellationToken)
     {
         var cookieValue = Request.Cookies[auth.RefreshCookieName];
 
         if (!refreshTokenService.TryGetSessionId(cookieValue, out var sessionId))
         {
             ClearRefreshCookie();
+
             return Unauthorized(SessionExpired());
         }
 
-        var session = await dbContext.AuthSessions
-            .Include(item => item.Member)
-            .SingleOrDefaultAsync(item => item.Id == sessionId, cancellationToken);
+        var session = await dbContext.AuthSessions.Include(item => item.Member).SingleOrDefaultAsync(item => item.Id == sessionId, cancellationToken);
 
         var now = DateTime.UtcNow;
-        var idleExpired = session is not null
-            && session.LastSeenAt.AddMinutes(auth.IdleTimeoutMinutes) <= now;
-        var absoluteExpired = session is not null
-            && session.AbsoluteExpiresAt <= now;
 
-        if (session is null
-            || session.RevokedAt is not null
-            || idleExpired
-            || absoluteExpired
-            || !CanLogin(session.Member))
+        var idleExpired = session is not null && session.LastSeenAt.AddMinutes(auth.IdleTimeoutMinutes) <= now;
+
+        var absoluteExpired = session is not null && session.AbsoluteExpiresAt <= now;
+
+        if (session is null || session.RevokedAt is not null || idleExpired || absoluteExpired || !CanLogin(session.Member))
         {
             await RevokeIfActive(session, now, cancellationToken);
             ClearRefreshCookie();
             return Unauthorized(SessionExpired());
         }
 
-        // 雜湊不相符代表舊 Token 被重複使用或 Cookie 遭竄改。
-        // 為避免遭竊 Token 持續刷新，立即撤銷整個 Session。
-        if (cookieValue is null
-            || !refreshTokenService.Verify(
-                cookieValue,
-                session.RefreshTokenHash))
+        /// 雜湊不相符代表舊 Token 被重複使用或 Cookie 遭竄改。
+        /// 為避免遭竊 Token 持續刷新，立即撤銷整個 Session。
+        if (cookieValue is null || !refreshTokenService.Verify(cookieValue, session.RefreshTokenHash))
         {
             session.RevokedAt = now;
+
             await dbContext.SaveChangesAsync(cancellationToken);
+
             ClearRefreshCookie();
+
             return Unauthorized(SessionExpired());
         }
 
-        // Refresh Token Rotation：每次刷新都換發新 Token，舊 Token 立即失效。
+        /// Refresh Token Rotation：每次刷新都換發新 Token，舊 Token 立即失效。
         var rotatedToken = refreshTokenService.Create(session.Id);
         session.RefreshTokenHash = rotatedToken.Hash;
         session.LastSeenAt = now;
@@ -239,6 +251,7 @@ public sealed class AuthController(
         await dbContext.SaveChangesAsync(cancellationToken);
 
         WriteRefreshCookie(rotatedToken.CookieValue);
+
         return Ok(CreateAuthResponse(session.Member, session));
     }
 
@@ -249,65 +262,49 @@ public sealed class AuthController(
 
         if (refreshTokenService.TryGetSessionId(cookieValue, out var sessionId))
         {
-            var session = await dbContext.AuthSessions
-                .SingleOrDefaultAsync(item => item.Id == sessionId, cancellationToken);
+            var session = await dbContext.AuthSessions.SingleOrDefaultAsync(item => item.Id == sessionId, cancellationToken);
 
-            if (session is not null && session.RevokedAt is null
-                && cookieValue is not null && refreshTokenService.Verify(cookieValue, session.RefreshTokenHash))
+            if (session is not null && session.RevokedAt is null && cookieValue is not null && refreshTokenService.Verify(cookieValue, session.RefreshTokenHash))
             {
-                // 後端撤銷是正式登出的關鍵，不能只刪除前端資料。
+                /// 後端撤銷是正式登出的關鍵，不能只刪除前端資料。
                 session.RevokedAt = DateTime.UtcNow;
                 await dbContext.SaveChangesAsync(cancellationToken);
             }
         }
 
         ClearRefreshCookie();
+
         return NoContent();
     }
 
-    private AuthResponse CreateAuthResponse(
-        Member member,
-        AuthSession session)
+    private AuthResponse CreateAuthResponse(Member member, AuthSession session)
     {
         var token = tokenService.Create(member, session.Id);
 
-        return new AuthResponse(
-            token.AccessToken,
-            token.ExpiresAt,
-            session.AbsoluteExpiresAt,
-            auth.IdleTimeoutMinutes,
-            ToDto(member));
+        return new AuthResponse(token.AccessToken, token.ExpiresAt, session.AbsoluteExpiresAt, auth.IdleTimeoutMinutes, ToDto(member));
     }
 
     private void WriteRefreshCookie(string cookieValue)
     {
-        Response.Cookies.Append(
-            auth.RefreshCookieName,
-            cookieValue,
-            CreateCookieOptions());
+        Response.Cookies.Append(auth.RefreshCookieName, cookieValue, CreateCookieOptions());
     }
 
     private void ClearRefreshCookie()
     {
-        Response.Cookies.Delete(
-            auth.RefreshCookieName,
-            CreateCookieOptions());
+        Response.Cookies.Delete(auth.RefreshCookieName, CreateCookieOptions());
     }
 
     private CookieOptions CreateCookieOptions() => new()
     {
+        /// localhost 開發使用 HTTP；正式環境強制 Secure，只能經由 HTTPS 傳送。
         HttpOnly = true,
-        // localhost 開發使用 HTTP；正式環境強制 Secure，只能經由 HTTPS 傳送。
         Secure = !environment.IsDevelopment(),
         SameSite = SameSiteMode.Strict,
         Path = "/api/auth",
         IsEssential = true
     };
 
-    private async Task RevokeIfActive(
-        AuthSession? session,
-        DateTime now,
-        CancellationToken cancellationToken)
+    private async Task RevokeIfActive(AuthSession? session, DateTime now, CancellationToken cancellationToken)
     {
         if (session is null || session.RevokedAt is not null)
         {
@@ -315,15 +312,14 @@ public sealed class AuthController(
         }
 
         session.RevokedAt = now;
+
         await dbContext.SaveChangesAsync(cancellationToken);
     }
 
-    private async Task<string> NextMemberNumber(
-        CancellationToken cancellationToken)
+    private async Task<string> NextMemberNumber(CancellationToken cancellationToken)
     {
         var nextValue = await dbContext.Database
-            .SqlQueryRaw<long>(
-                "select nextval('cmbase.ogcusr_usr_no_seq') as \"Value\"")
+            .SqlQueryRaw<long>("select nextval('cmbase.ogcusr_usr_no_seq') as \"Value\"")
             .SingleAsync(cancellationToken);
 
         return $"LF{nextValue:000000}";

@@ -12,6 +12,20 @@ public sealed class CommerceSettingsController(AppDbContext db):ControllerBase
  private NpgsqlConnection Connection=>(NpgsqlConnection)db.Database.GetDbConnection();
  public sealed record TaxInput(string? Name,decimal RatePercent,bool PriceIncludesTax,bool AllowMixed,bool IsActive);
  public sealed record ShippingInput(string? Name,string? TemperatureZone,decimal BaseFee,decimal? FreeThreshold,bool IsActive);
+ public sealed record ActiveInput(bool? IsActive, bool? ExpectedActive);
+
+ [HttpPatch("taxes/{id:long}/active")]
+ public Task<IActionResult> SetTaxActive(long id, ActiveInput input, CancellationToken ct) => SetActive("cmepms.tax_type", id, input, ct);
+ [HttpPatch("shipping/{id:long}/active")]
+ public Task<IActionResult> SetShippingActive(long id, ActiveInput input, CancellationToken ct) => SetActive("cmepms.shipping_method", id, input, ct);
+ private async Task<IActionResult> SetActive(string table, long id, ActiveInput input, CancellationToken ct)
+ {
+  if (input.IsActive is null || input.ExpectedActive is null || input.IsActive == input.ExpectedActive) return BadRequest(new { message = "請檢查啟用狀態。" });
+  await Connection.OpenAsync(ct);
+  await using var cmd = new NpgsqlCommand($"update {table} set is_active=@active, upd_date=now() where id=@id and is_active=@expected", Connection);
+  cmd.Parameters.AddWithValue("active", input.IsActive.Value); cmd.Parameters.AddWithValue("expected", input.ExpectedActive.Value); cmd.Parameters.AddWithValue("id", id);
+  return await cmd.ExecuteNonQueryAsync(ct) == 1 ? NoContent() : Conflict(new { message = "設定已變更或不存在，請重新確認。" });
+ }
 
  [HttpGet("taxes")]
  public async Task<IActionResult> Taxes(CancellationToken ct){await Connection.OpenAsync(ct);await using var cmd=new NpgsqlCommand("select id,name,rate_percent,price_includes_tax,allow_mixed,is_active from cmepms.tax_type order by id",Connection);await using var r=await cmd.ExecuteReaderAsync(ct);var rows=new List<object>();while(await r.ReadAsync(ct))rows.Add(new{id=r.GetInt64(0),name=r.GetString(1),ratePercent=r.GetDecimal(2),priceIncludesTax=r.GetBoolean(3),allowMixed=r.GetBoolean(4),isActive=r.GetBoolean(5)});return Ok(rows);}

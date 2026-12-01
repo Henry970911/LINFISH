@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using System.Security.Cryptography;
+using System.Text;
 using LinfishAppcation.Data;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -10,7 +11,7 @@ using LinfishAppcation.Services;
 namespace LinfishAppcation.Controllers;
 
 [ApiController, Route("api/orders"), Authorize]
-public sealed class OrdersController(AppDbContext db, InventoryNotifications inventoryNotifications) : ControllerBase
+public sealed class OrdersController(AppDbContext db, InventoryNotifications inventoryNotifications, IConfiguration config) : ControllerBase
 {
     private NpgsqlConnection Connection => (NpgsqlConnection)db.Database.GetDbConnection();
     public sealed record OrderInput(string? RecipientName, string? RecipientPhone, string? ShippingAddress, List<CheckoutItem>? Items, long? ShippingMethodId, decimal? ExpectedTotal);
@@ -183,7 +184,43 @@ public sealed class OrdersController(AppDbContext db, InventoryNotifications inv
         if (paid || status is not ("10" or "20")) return Conflict(new { message = "此訂單目前無法提交轉帳資料。" });
         await using var update = new NpgsqlCommand("update cmepms.orders set transfer_last_four=@last,transfer_reported_at=now(),stat='20',upd_date=now() where id=@id", Connection, tx);
         update.Parameters.AddWithValue("last", lastFour); update.Parameters.AddWithValue("id", id);
-        await update.ExecuteNonQueryAsync(ct); await tx.CommitAsync(ct); return NoContent();
+        await update.ExecuteNonQueryAsync(ct);
+
+        var adminEmail = config["OrderNotifications:AdminEmail"] ?? config["PasswordReset:SenderEmail"];
+        if (string.IsNullOrWhiteSpace(adminEmail)) return StatusCode(503, new { message = "訂單通知尚未完成設定，請聯絡客服。" });
+        string orderNo, recipientName, recipientPhone, address, shippingName;
+        decimal subtotal, shipping, discount, tax, total;
+        await using (var summary = new NpgsqlCommand("select order_no,recipient_name,recipient_phone,shipping_address,coalesce(shipping_method_name,''),subtotal,shipping_fee,discount_amount,tax_amount,total_amount from cmepms.orders where id=@id", Connection, tx))
+        {
+            summary.Parameters.AddWithValue("id", id);
+            await using var reader = await summary.ExecuteReaderAsync(ct);
+            if (!await reader.ReadAsync(ct)) return NotFound();
+            orderNo=reader.GetString(0); recipientName=reader.GetString(1); recipientPhone=reader.GetString(2); address=reader.GetString(3); shippingName=reader.GetString(4);
+            subtotal=reader.GetDecimal(5); shipping=reader.GetDecimal(6); discount=reader.GetDecimal(7); tax=reader.GetDecimal(8); total=reader.GetDecimal(9);
+        }
+        var body = new StringBuilder();
+        body.AppendLine("已收到轉帳資料，訂單等待管理員核對入帳；目前尚未確認收款。")
+            .AppendLine().AppendLine($"訂單編號：{orderNo}").AppendLine($"訂購人：{member.UserName}")
+            .AppendLine($"收件人：{recipientName}").AppendLine($"聯絡電話：{recipientPhone}").AppendLine($"收件地址：{address}")
+            .AppendLine($"轉出帳號後四碼：{lastFour}").AppendLine().AppendLine("商品明細：");
+        await using (var lines = new NpgsqlCommand("select product_name,sku_name,unit_price,quantity,line_amount from cmepms.order_item where order_id=@id order by id", Connection, tx))
+        {
+            lines.Parameters.AddWithValue("id", id);
+            await using var reader = await lines.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct)) body.AppendLine($"・{reader.GetString(0)} / {reader.GetString(1)}，單價 NT${reader.GetDecimal(2):0.##} × {reader.GetInt32(3)}，小計 NT${reader.GetDecimal(4):0.##}");
+        }
+        body.AppendLine().AppendLine($"商品小計：NT${subtotal:0.##}").AppendLine($"稅額合計：NT${tax:0.##}")
+            .AppendLine($"配送方式：{shippingName}").AppendLine($"運費：NT${shipping:0.##}")
+            .AppendLine($"折扣：NT${discount:0.##}").AppendLine($"訂單總額：NT${total:0.##}")
+            .AppendLine().AppendLine("魚軒水族館");
+        foreach (var email in new[] { member.UserEmail, adminEmail }.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            await using var enqueue = new NpgsqlCommand("insert into cmepms.order_notification_outbox(order_id,recipient_email,subject,body) values(@id,@email,@subject,@body)", Connection, tx);
+            enqueue.Parameters.AddWithValue("id", id); enqueue.Parameters.AddWithValue("email", email);
+            enqueue.Parameters.AddWithValue("subject", $"魚軒水族館訂單 {orderNo} 轉帳資料已提交"); enqueue.Parameters.AddWithValue("body", body.ToString());
+            await enqueue.ExecuteNonQueryAsync(ct);
+        }
+        await tx.CommitAsync(ct); return NoContent();
     }
 
     public sealed record StatusInput(string? Status);
