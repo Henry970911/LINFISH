@@ -190,23 +190,23 @@ interface PendingImage {
         </h2>
 
         <div class="editor-three">
-          <label>搜尋商品<input [(ngModel)]="keyword" placeholder="輸入商品名稱" /></label>
+          <label>搜尋商品<input [(ngModel)]="keyword" (ngModelChange)="productPage = 1" placeholder="輸入商品名稱" /></label>
 
-          <label>主分類<select [(ngModel)]="filterMain">
+          <label>主分類<select [(ngModel)]="filterMain" (ngModelChange)="productPage = 1">
               <option value="">全部分類</option>
               @for (c of mainCategories(); track c.proNo) {
                 <option [value]="c.proNo">{{ c.name }}</option>
               }
             </select></label>
 
-            <label>上架狀態<select [(ngModel)]="filterStatus">
+            <label>上架狀態<select [(ngModel)]="filterStatus" (ngModelChange)="productPage = 1">
               <option value="">全部狀態</option>
               <option value="ACTIVE">上架</option>
               <option value="DRAFT">草稿</option>
               <option value="INACTIVE">下架</option>
             </select></label>
         </div>
-        @for (p of filteredProducts; track p.id) {
+        @for (p of pagedProducts; track p.id) {
           <div class="admin-line-item listing-row">
             @if (p.image) {
               <img [src]="p.image" [alt]="p.productName" class="listing-image" />
@@ -234,6 +234,13 @@ interface PendingImage {
           </div>
         } @empty {
           <p>沒有符合條件的商品。</p>
+        }
+        @if (productPageCount > 1) {
+          <nav class="product-pagination" aria-label="商品列表分頁">
+            <button type="button" (click)="productPage = currentProductPage - 1" [disabled]="currentProductPage === 1"><span aria-hidden="true">←</span> 上一頁</button>
+            <span class="product-pagination__count" aria-live="polite">第 <strong>{{ currentProductPage }}</strong> / {{ productPageCount }} 頁</span>
+            <button type="button" (click)="productPage = currentProductPage + 1" [disabled]="currentProductPage === productPageCount">下一頁 <span aria-hidden="true">→</span></button>
+          </nav>
         }
       </section>
 
@@ -549,6 +556,8 @@ export class AdminCommercePageComponent implements OnDestroy {
   keyword = '';
   filterMain = '';
   filterStatus = '';
+  productPage = 1;
+  private readonly productPageSize = 7;
   message = signal('');
   busy = signal(false);
   editingId: number | null = null;
@@ -652,6 +661,9 @@ export class AdminCommercePageComponent implements OnDestroy {
         (!this.filterStatus || p.status === this.filterStatus),
     );
   }
+  get productPageCount() { return Math.max(1, Math.ceil(this.filteredProducts.length / this.productPageSize)); }
+  get currentProductPage() { return Math.min(Math.max(1, this.productPage), this.productPageCount); }
+  get pagedProducts() { const start = (this.currentProductPage - 1) * this.productPageSize; return this.filteredProducts.slice(start, start + this.productPageSize); }
   mainCategoryName(code: string) {
     return this.mainCategories().find((c) => c.proNo === code)?.name ?? '';
   }

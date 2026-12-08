@@ -29,7 +29,7 @@
                 "glob": "**/*",
                 "input": "public"
               },
-              { "glob": "Lobby_*.jpg", "input": "image", "output": "images/lobby" }
+              { "glob": "**/*", "input": "images", "output": "images" }
             ],
             "styles": [
               "src/app/css/global/styles.scss"
@@ -37,6 +37,11 @@
           },
           "configurations": {
             "production": {
+              "optimization": {
+                "scripts": true,
+                "styles": { "minify": true, "inlineCritical": false },
+                "fonts": true
+              },
               "fileReplacements": [
                 {
                   "replace": "src/environments/environment.ts",

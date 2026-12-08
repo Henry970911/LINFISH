@@ -31,6 +31,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         member.Property(x => x.PasswordHash).HasColumnName("usr_pass");
 
         member.Property(x => x.MemberTier).HasColumnName("mem_tier").HasMaxLength(20);
+        member.Property(x => x.VipAutoYear).HasColumnName("vip_auto_year");
 
         member.Property(x => x.Status).HasColumnName("stat");
 

@@ -19,7 +19,10 @@ export class StoreService {
   private query: { group?: string; category?: string; q?: string; featuredOnly?: string } = {};
   private featuredGeneration = 0;
   private featuredActive = false;
-  private readonly pageSize = 24;
+  private readonly pageSize = 8;
+  readonly catalogPage = signal(1);
+  readonly catalogTotal = signal(0);
+  get catalogPageCount(): number { return Math.max(1, Math.ceil(this.catalogTotal() / this.pageSize)); }
   readonly hasMore = signal(false);
   readonly loading = signal(false);
   readonly counts = signal<{group:string;category:string;count:number}[]>([]);
@@ -64,31 +67,45 @@ export class StoreService {
     const code = group ? this.groupCodes[group] : undefined;
     const index = CATALOG_FILTER_GROUPS.find(x => x.slug === group)?.options.findIndex(x => x.slug === subcategory) ?? -1;
     this.query = { group: code, category: code && index >= 0 ? code + String(index).padStart(4,'0') : undefined, q: q.trim() || undefined, featuredOnly: featuredOnly ? 'true' : undefined };
+    this.catalogPage.set(1);
     void this.loadCatalog();
   }
 
-  async loadCatalog(background = false, append = false): Promise<void> {
+  async goToCatalogPage(page: number): Promise<void> {
+    if (this.loading() || page < 1 || page === this.catalogPage() || (page > this.catalogPage() && !this.hasMore())) return;
+    this.catalogPage.set(page);
+    await this.loadCatalog();
+  }
+
+  async loadCatalog(background = false): Promise<void> {
     if (background && this.loading()) return;
     const generation = ++this.loadGeneration;
-    const offset = append ? this.products().length : 0;
-    const count = background ? Math.max(this.pageSize, this.products().length) : this.pageSize;
+    const offset = (this.catalogPage() - 1) * this.pageSize;
     if (!background) this.loading.set(true);
     try {
-      const items: Product[] = [];
-      while (items.length <= count) {
-        const limit = Math.min(101, count + 1 - items.length);
-        const batch = await this.fetchProducts({ ...this.query, limit, offset: offset + items.length });
-        if (generation !== this.loadGeneration) return;
-        items.push(...batch);
-        if (batch.length < limit) break;
-      }
+      const [items, count] = await Promise.all([
+        this.fetchProducts({ ...this.query, limit: this.pageSize + 1, offset }),
+        this.fetchCatalogCount(this.query),
+      ]);
       if (generation !== this.loadGeneration) return;
-      this.hasMore.set(items.length > count);
-      const page = items.slice(0, count);
-      this.products.set(append ? [...this.products(), ...page] : page);
+      this.catalogTotal.set(count);
+      if (!items.length && this.catalogPage() > 1) {
+        this.catalogPage.set(Math.min(this.catalogPage() - 1, this.catalogPageCount));
+        await this.loadCatalog(background);
+        return;
+      }
+      this.hasMore.set(items.length > this.pageSize);
+      this.products.set(items.slice(0, this.pageSize));
       this.catalogError.set('');
-    } catch { if (generation === this.loadGeneration) { if (!background && !append) this.products.set([]); this.catalogError.set('商品資料無法載入，請稍後再試。'); } }
+    } catch { if (generation === this.loadGeneration) { if (!background) this.products.set([]); this.catalogError.set('商品資料無法載入，請稍後再試。'); } }
     finally { if(generation === this.loadGeneration) this.loading.set(false); }
+  }
+
+  private async fetchCatalogCount(params: Record<string, string | undefined>): Promise<number> {
+    const query: Record<string, string> = {};
+    for (const [key, value] of Object.entries(params)) if (value !== undefined) query[key] = value;
+    const result = await firstValueFrom(this.http.get<{ count: number }>(`${environment.apiBaseUrl}/catalog/products/count`, { params: query }));
+    return result.count;
   }
 
   private async fetchProducts(params: Record<string, string | number | undefined>): Promise<Product[]> {

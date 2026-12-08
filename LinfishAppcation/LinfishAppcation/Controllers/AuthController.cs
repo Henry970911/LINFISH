@@ -23,6 +23,8 @@ public sealed class AuthController(
     IWebHostEnvironment environment) : ControllerBase
 {
     private readonly AuthOptions auth = authOptions.Value;
+    private static readonly Member DummyMember = new();
+    private static readonly string DummyPasswordHash = new PasswordHasher<Member>().HashPassword(DummyMember, "not-a-real-account-password");
 
     [HttpPost("register"), EnableRateLimiting("auth"), RequestSizeLimit(8192)]
     public async Task<ActionResult<RegisterResponse>> Register(
@@ -150,14 +152,15 @@ public sealed class AuthController(
 
         var member = await dbContext.Members.SingleOrDefaultAsync(item => item.UserEmail != null && item.UserEmail.ToLower() == email, cancellationToken);
 
-        if (!CanLogin(member))
-        {
-            return Unauthorized(InvalidCredentials());
-        }
+        // Do the same expensive password verification for unknown or disabled
+        // accounts so response timing does not trivially reveal membership.
+        var canLogin = CanLogin(member);
+        var verification = passwordHasher.VerifyHashedPassword(
+            canLogin ? member! : DummyMember,
+            canLogin ? member!.PasswordHash! : DummyPasswordHash,
+            request.Password);
 
-        var verification = passwordHasher.VerifyHashedPassword(member!, member!.PasswordHash!, request.Password);
-
-        if (verification == PasswordVerificationResult.Failed)
+        if (member is null || !canLogin || verification == PasswordVerificationResult.Failed)
         {
             return Unauthorized(InvalidCredentials());
         }
@@ -215,6 +218,10 @@ public sealed class AuthController(
             return Unauthorized(SessionExpired());
         }
 
+        // Serialize refresh and logout for the same session. Otherwise two requests
+        // can both accept the same refresh token before either rotation commits.
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await dbContext.Database.ExecuteSqlInterpolatedAsync($"SELECT id FROM cmbase.ogcsession WHERE id={sessionId} FOR UPDATE", cancellationToken);
         var session = await dbContext.AuthSessions.Include(item => item.Member).SingleOrDefaultAsync(item => item.Id == sessionId, cancellationToken);
 
         var now = DateTime.UtcNow;
@@ -226,6 +233,7 @@ public sealed class AuthController(
         if (session is null || session.RevokedAt is not null || idleExpired || absoluteExpired || !CanLogin(session.Member))
         {
             await RevokeIfActive(session, now, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
             ClearRefreshCookie();
             return Unauthorized(SessionExpired());
         }
@@ -237,6 +245,8 @@ public sealed class AuthController(
             session.RevokedAt = now;
 
             await dbContext.SaveChangesAsync(cancellationToken);
+
+            await transaction.CommitAsync(cancellationToken);
 
             ClearRefreshCookie();
 
@@ -250,6 +260,8 @@ public sealed class AuthController(
 
         await dbContext.SaveChangesAsync(cancellationToken);
 
+        await transaction.CommitAsync(cancellationToken);
+
         WriteRefreshCookie(rotatedToken.CookieValue);
 
         return Ok(CreateAuthResponse(session.Member, session));
@@ -262,6 +274,8 @@ public sealed class AuthController(
 
         if (refreshTokenService.TryGetSessionId(cookieValue, out var sessionId))
         {
+            await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+            await dbContext.Database.ExecuteSqlInterpolatedAsync($"SELECT id FROM cmbase.ogcsession WHERE id={sessionId} FOR UPDATE", cancellationToken);
             var session = await dbContext.AuthSessions.SingleOrDefaultAsync(item => item.Id == sessionId, cancellationToken);
 
             if (session is not null && session.RevokedAt is null && cookieValue is not null && refreshTokenService.Verify(cookieValue, session.RefreshTokenHash))
@@ -270,6 +284,7 @@ public sealed class AuthController(
                 session.RevokedAt = DateTime.UtcNow;
                 await dbContext.SaveChangesAsync(cancellationToken);
             }
+            await transaction.CommitAsync(cancellationToken);
         }
 
         ClearRefreshCookie();

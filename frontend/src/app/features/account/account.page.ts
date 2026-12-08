@@ -4,7 +4,7 @@ import { ChangeDetectorRef, Component, OnInit, computed, inject, signal } from '
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink, RouterLinkActive } from '@angular/router';
 import { AuthService } from '../../core/services/auth.service';
-import { MemberProfile, MemberService } from '../../core/services/member.service';
+import { MemberProfile, MemberService, VipProgress } from '../../core/services/member.service';
 import { OrderService, OrderSummary } from '../../core/services/order.service';
 import { orderStatusName } from './order-status';
 import { FavoritesService } from '../../core/services/favorites.service';
@@ -27,6 +27,26 @@ import { Product } from '../../core/models/store.models';
           <small>MEMBER SINCE {{ memberSince }}</small>
           <b>{{ tierLabel }}</b>
           <span>會員編號：{{ member?.userNo || '讀取中' }}</span>
+          @if (member && (member.memberTier === 'Regular' || member.memberTier === 'VIP')) {
+            <div class="member-progress">
+              @if (vipProgress; as progress) {
+                <div class="member-progress__heading"><span>{{ progress.year }} 年度消費</span><strong>{{ progress.amount | currency: 'TWD' : 'NT$' : '1.0-2' }}</strong></div>
+                <div class="member-progress__track" role="progressbar" aria-label="年度 VIP 消費進度" [attr.aria-valuenow]="progressPercent" aria-valuemin="0" aria-valuemax="100" [attr.aria-valuetext]="progress.amount + ' 元，VIP 門檻 ' + progress.threshold + ' 元'">
+                  <div class="member-progress__fill" [style.width.%]="progressPercent"></div>
+                </div>
+                @if (member.memberTier === 'Regular') {
+                  <p>距離 VIP 還差 {{ remainingToVip | currency: 'TWD' : 'NT$' : '1.0-2' }}</p>
+                } @else {
+                  <p>VIP 會員年度累計消費</p>
+                }
+                <small>已付款商品金額，扣除退款，不含運費</small>
+              } @else if (vipProgressError) {
+                <p role="status">年度消費暫時無法讀取。 <button type="button" (click)="loadVipProgress()">重新載入</button></p>
+              } @else {
+                <p>正在讀取年度消費…</p>
+              }
+            </div>
+          }
         </div>
       </div>
     </section>
@@ -270,6 +290,23 @@ export class AccountPageComponent implements OnInit {
   profileSaving = false;
   profileError = '';
   profileSuccess = '';
+  vipProgress: VipProgress | null = null;
+  vipProgressError = false;
+
+  get progressPercent(): number {
+    return this.vipProgress ? Math.min(100, Math.max(0, this.vipProgress.amount / this.vipProgress.threshold * 100)) : 0;
+  }
+
+  get remainingToVip(): number {
+    return this.vipProgress ? Math.max(0, this.vipProgress.threshold - this.vipProgress.amount) : 0;
+  }
+
+  async loadVipProgress(): Promise<void> {
+    this.vipProgressError = false;
+    try { this.vipProgress = await this.memberService.getVipProgress(); }
+    catch { this.vipProgressError = true; }
+    finally { this.changeDetector.detectChanges(); }
+  }
 
   async saveProfile(): Promise<void> {
     if (this.profileSaving || !this.member) return;
@@ -344,6 +381,7 @@ export class AccountPageComponent implements OnInit {
     try {
       if (this.section === 'favorites' && this.favorites.loaded()) void this.favorites.load();
       this.member = await this.memberService.getMe();
+      if (this.member.memberTier === 'Regular' || this.member.memberTier === 'VIP') void this.loadVipProgress();
       this.profile = {
         name: this.member.userName,
         phone: this.member.userPhone ?? '',

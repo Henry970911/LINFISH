@@ -14,6 +14,14 @@ export async function onRequest({ request, env }) {
   }
 
   const incoming = new URL(request.url);
+  // Browser mutations must originate from this site. Non-browser API clients may
+  // omit Origin; bearer-token authorization remains enforced by the API.
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method.toUpperCase())) {
+    const origin = request.headers.get('origin');
+    if (origin && origin !== incoming.origin) {
+      return Response.json({ message: '請求來源不允許。' }, { status: 403 });
+    }
+  }
   backend.pathname = incoming.pathname;
   backend.search = incoming.search;
   try {

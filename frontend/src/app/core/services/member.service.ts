@@ -13,6 +13,12 @@ export interface MemberProfile {
   createdAt: string;
 }
 
+export interface VipProgress {
+  year: number;
+  amount: number;
+  threshold: number;
+}
+
 @Injectable({
   providedIn: 'root',
 })
@@ -23,6 +29,10 @@ export class MemberService {
     return firstValueFrom(
       this.http.get<MemberProfile>(`${environment.apiBaseUrl}/members/me`),
     );
+  }
+
+  async getVipProgress(): Promise<VipProgress> {
+    return firstValueFrom(this.http.get<VipProgress>(`${environment.apiBaseUrl}/members/me/vip-progress`));
   }
 
   async updateMe(name: string, phone: string): Promise<MemberProfile> {

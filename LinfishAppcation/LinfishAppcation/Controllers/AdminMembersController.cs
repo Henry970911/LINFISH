@@ -1,4 +1,5 @@
 using LinfishAppcation.Data;
+using LinfishAppcation.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -6,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 namespace LinfishAppcation.Controllers;
 
 [ApiController, Route("api/admin/members"), Authorize(Roles = "admin")]
-public sealed class AdminMembersController(AppDbContext db) : ControllerBase
+public sealed class AdminMembersController(AppDbContext db, VipMembershipService vipMembership) : ControllerBase
 {
     public sealed record TierChange(string? Tier, string? ExpectedTier);
     public sealed record StatusChange(short? Status, short? ExpectedStatus);
@@ -19,6 +20,7 @@ public sealed class AdminMembersController(AppDbContext db) : ControllerBase
             status is not (null or 0 or 1) || page is < 1 or > 100000)
             return BadRequest(new { message = "請檢查搜尋條件。" });
 
+        await vipMembership.TryRefreshAsync(ct);
         var query = db.Members.AsNoTracking().Where(m => m.MemberTier.ToLower() != "admin");
         if (!string.IsNullOrWhiteSpace(q))
         {
@@ -50,6 +52,7 @@ public sealed class AdminMembersController(AppDbContext db) : ControllerBase
         var affected = await db.Members
             .Where(m => m.Id == id && m.MemberTier == input.ExpectedTier && m.DeleteRequestedAt == null)
             .ExecuteUpdateAsync(set => set.SetProperty(m => m.MemberTier, input.Tier)
+                .SetProperty(m => m.VipAutoYear, (int?)null)
                 .SetProperty(m => m.UpdatedAt, now), ct);
         return affected == 1 ? NoContent() : Conflict(new { message = "會員資料已變更或無法修改，請重新整理。" });
     }

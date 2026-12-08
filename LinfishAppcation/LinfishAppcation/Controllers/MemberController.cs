@@ -1,5 +1,6 @@
 using LinfishAppcation.Data;
 using LinfishAppcation.Dtos;
+using LinfishAppcation.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -10,9 +11,18 @@ namespace LinfishAppcation.Controllers;
 [ApiController]
 [Route("api/members")]
 [Authorize]
-public sealed class MembersController(AppDbContext dbContext) : ControllerBase
+public sealed class MembersController(AppDbContext dbContext, VipMembershipService vipMembership) : ControllerBase
 {
     public sealed record UpdateProfileRequest(string? Name, string? Phone);
+
+    [HttpGet("me/vip-progress")]
+    public async Task<IActionResult> VipProgress(CancellationToken cancellationToken)
+    {
+        var subject = User.FindFirstValue("sub") ?? User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (!Guid.TryParse(subject, out var userId)) return Unauthorized();
+        var progress = await vipMembership.GetProgressAsync(userId, cancellationToken);
+        return progress is null ? NotFound() : Ok(progress);
+    }
 
     [HttpPut("me")]
     public async Task<ActionResult<MemberDto>> UpdateMe(UpdateProfileRequest request, CancellationToken cancellationToken)
@@ -51,6 +61,7 @@ public sealed class MembersController(AppDbContext dbContext) : ControllerBase
             return Unauthorized();
         }
 
+        await vipMembership.TryRefreshAsync(cancellationToken);
         var member = await dbContext.Members
             .AsNoTracking()
             .Where(item => item.Id == userId)

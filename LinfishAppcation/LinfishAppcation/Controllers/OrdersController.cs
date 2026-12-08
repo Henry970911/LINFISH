@@ -11,7 +11,7 @@ using LinfishAppcation.Services;
 namespace LinfishAppcation.Controllers;
 
 [ApiController, Route("api/orders"), Authorize]
-public sealed class OrdersController(AppDbContext db, InventoryNotifications inventoryNotifications, IConfiguration config, ProductImageService imageService) : ControllerBase
+public sealed class OrdersController(AppDbContext db, InventoryNotifications inventoryNotifications, IConfiguration config, ProductImageService imageService, VipMembershipService vipMembership) : ControllerBase
 {
     private NpgsqlConnection Connection => (NpgsqlConnection)db.Database.GetDbConnection();
     public sealed record OrderInput(string? RecipientName, string? RecipientPhone, string? ShippingAddress, List<CheckoutItem>? Items, long? ShippingMethodId, decimal? ExpectedTotal);
@@ -303,7 +303,9 @@ public sealed class OrdersController(AppDbContext db, InventoryNotifications inv
         updateStat.Parameters.AddWithValue("id", id); await updateStat.ExecuteNonQueryAsync(ct);
         await tx.CommitAsync(ct);
         // 2026-11-27：交易確實完成後才通知所有前後台更新庫存。
-        inventoryNotifications.Publish(); return NoContent();
+        inventoryNotifications.Publish();
+        await vipMembership.TryRefreshAsync(CancellationToken.None);
+        return NoContent();
     }
     // 2026-11-27：管理員填寫黑貓託運單號並確認出貨；更正單號保留第一次出貨時間。
     public sealed record ShippingInput(string? TrackingNumber);

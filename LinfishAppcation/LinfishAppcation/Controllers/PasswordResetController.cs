@@ -21,7 +21,7 @@ public sealed class PasswordResetController(AppDbContext db, IPasswordHasher<Mem
     public sealed record ResetInput(string? Token, string? Password);
     private const string GenericMessage = "如果此 Email 符合會員資料，將會收到密碼重設信，請查看信箱。";
 
-    [HttpPost("forgot-password")]
+    [HttpPost("forgot-password"), RequestSizeLimit(8192)]
     public async Task<IActionResult> Forgot(ForgotInput input, CancellationToken ct)
     {
         var host = config["PasswordReset:SmtpHost"] ?? "smtp.gmail.com";
@@ -68,7 +68,7 @@ public sealed class PasswordResetController(AppDbContext db, IPasswordHasher<Mem
         return Ok(new { message = GenericMessage });
     }
 
-    [HttpPost("reset-password")]
+    [HttpPost("reset-password"), RequestSizeLimit(8192)]
     public async Task<IActionResult> Reset(ResetInput input, CancellationToken ct)
     {
         var token = input.Token ?? "";

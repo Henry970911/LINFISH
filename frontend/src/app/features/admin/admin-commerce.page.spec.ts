@@ -5,6 +5,28 @@ import { AdminCommercePageComponent } from './admin-commerce.page';
 import { vi } from 'vitest';
 
 describe('商品分類操作', () => {
+  it('商品列表每頁最多七筆，篩選及刪除後仍顯示有效頁面', async () => {
+    await TestBed.configureTestingModule({ imports: [AdminCommercePageComponent], providers: [provideHttpClient(), provideHttpClientTesting()] }).compileComponents();
+    const component = TestBed.createComponent(AdminCommercePageComponent).componentInstance;
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne(r => r.url.endsWith('/main-categories')).flush([]);
+    http.expectOne(r => r.url.endsWith('/categories')).flush([]);
+    http.expectOne(r => r.url.endsWith('/products')).flush([]);
+    http.expectOne(r => r.url.endsWith('/settings/taxes')).flush([]);
+    http.expectOne(r => r.url.endsWith('/settings/shipping')).flush([]);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    component.products.set(Array.from({ length: 23 }, (_, i) => ({ id: i + 1, productName: `商品${i + 1}`, proNo: 'FISI', status: 'ACTIVE' })) as any);
+    expect(component.productPageCount).toBe(4);
+    expect(component.pagedProducts).toHaveLength(7);
+    component.productPage = 4;
+    expect(component.pagedProducts.map(p => p.id)).toEqual([22, 23]);
+    component.products.update(products => products.slice(0, 7));
+    expect(component.currentProductPage).toBe(1);
+    expect(component.pagedProducts).toHaveLength(7);
+    component.keyword = '商品1';
+    expect(component.pagedProducts.map(p => p.id)).toEqual([1]);
+    http.verify();
+  });
   it('編輯共用庫存商品時逐一列出錯誤並顯示對話框', async () => {
     await TestBed.configureTestingModule({ imports: [AdminCommercePageComponent], providers: [provideHttpClient(), provideHttpClientTesting()] }).compileComponents();
     const component = TestBed.createComponent(AdminCommercePageComponent).componentInstance;

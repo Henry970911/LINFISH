@@ -74,6 +74,28 @@ public sealed class CatalogController(AppDbContext db, ProductImageService image
 
         return Ok(products.Values);
     }
+    [HttpGet("products/count")]
+    public async Task<IActionResult> ProductCount([FromQuery] string? group, [FromQuery] string? category, [FromQuery] string? q, [FromQuery] bool featuredOnly, CancellationToken ct)
+    {
+        Response.Headers.CacheControl = "private, no-store";
+        if ((group?.Length ?? 0) > 32 || (category?.Length ?? 0) > 32 || (q?.Length ?? 0) > 120)
+            return BadRequest(new { message = "請檢查搜尋條件。" });
+        var connection = (NpgsqlConnection)db.Database.GetDbConnection();
+        await connection.OpenAsync(ct);
+        await using var cmd = new NpgsqlCommand("""
+            select count(*) from cmepms.product p join cmepms.product_category c on c.id=p.category_id
+            where p.status='ACTIVE' and not p.is_deleted and c.is_active
+              and (@group is null or c.pro_no=@group)
+              and (@category is null or c.category_no=@category)
+              and (@q is null or position(lower(@q) in lower(p.product_name || ' ' || coalesce(p.description,''))) > 0)
+              and (not @featuredOnly or p.is_weekly_featured)
+            """, connection);
+        cmd.Parameters.Add("group", NpgsqlTypes.NpgsqlDbType.Text).Value = (object?)group ?? DBNull.Value;
+        cmd.Parameters.Add("category", NpgsqlTypes.NpgsqlDbType.Text).Value = (object?)category ?? DBNull.Value;
+        cmd.Parameters.Add("q", NpgsqlTypes.NpgsqlDbType.Text).Value = string.IsNullOrWhiteSpace(q) ? DBNull.Value : q.Trim();
+        cmd.Parameters.AddWithValue("featuredOnly", featuredOnly);
+        return Ok(new { count = (long)(await cmd.ExecuteScalarAsync(ct))! });
+    }
     [HttpGet("counts")]
     public async Task<IActionResult> Counts(CancellationToken ct)
     {

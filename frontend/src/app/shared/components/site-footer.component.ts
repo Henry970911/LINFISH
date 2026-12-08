@@ -44,15 +44,19 @@ import { RouterLink } from '@angular/router';
           <a routerLink="/info/shipping">付款與配送</a><a routerLink="/info/returns">到貨與售後</a
           ><a routerLink="/info/vip">會員權益</a><a routerLink="/contact">聯絡我們</a>
         </div>
-        <div>
-          <h3>營業時間</h3>
-          <p>週一至週六<br />早上 11:00～晚上 9:00</p>
-          <p>週日<br />早上 11:00～晚上 6:00</p>
-          <h3>宅配時間</h3>
-          <p>週一至週五<br />六日訂單順延到下週一配送</p>
-          <p>颱風天、連假停止宅配服務</p>
-          <a class="line-link" href="https://lin.ee/lXZexVN" target="_blank" rel="noopener noreferrer">加入 LINE 客服 →</a>
-          <a class="line-link" href="https://line.me/ti/g2/Wxj8zypAWdvqmIbEoGOrczQ8_e3omN9UUdCuUQ?utm_source=invitation&utm_medium=link_copy&utm_campaign=default" target="_blank" rel="noopener noreferrer">加入 LINE 社群，掌握活動資訊 →</a>
+        <div class="footer-hours">
+          <div class="footer-hours__columns">
+            <div>
+              <h3>營業時間</h3>
+              <p>週一至週六<br />早上 11:00～晚上 9:00</p>
+              <p>週日<br />早上 11:00～晚上 6:00</p>
+            </div>
+            <div>
+              <h3>宅配時間</h3>
+              <p>週一至週五<br />六日訂單順延到下週一配送</p>
+              <p>颱風天、連假停止宅配服務</p>
+            </div>
+          </div>
         </div>
       </div>
       <div></div>
@@ -61,5 +65,13 @@ import { RouterLink } from '@angular/router';
       </div>
     </footer>
   `,
+  styles: [`
+    footer .footer-grid { grid-template-columns: minmax(200px, 1.5fr) minmax(85px, .65fr) minmax(85px, .65fr) minmax(300px, 1.8fr); gap: clamp(24px, 3vw, 48px); align-items: start; }
+    .footer-hours__columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
+    .footer-hours__columns h3 { margin-top: 0; }
+    .footer-hours__columns p { margin: 0 0 12px; }
+    @media (max-width: 1000px) { footer .footer-grid { grid-template-columns: 1fr 1fr 1fr; gap: 32px; } footer .footer-hours { grid-column: 1 / -1; } }
+    @media (max-width: 600px) { footer .footer-grid { grid-template-columns: 1fr 1fr; gap: 32px 24px; } footer .footer-brand { grid-column: 1 / -1; } .footer-hours__columns { gap: 18px; } }
+  `],
 })
 export class SiteFooterComponent {}

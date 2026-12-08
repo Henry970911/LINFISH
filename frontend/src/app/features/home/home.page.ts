@@ -1,4 +1,4 @@
-import { Component, DestroyRef, ElementRef, ViewChild, effect, inject, signal } from '@angular/core';
+import { AfterViewInit, Component, DestroyRef, ElementRef, ViewChild, effect, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { StoreService } from '../../core/services/store.service';
 import { ProductCardComponent } from '../../shared/components/product-card.component';
@@ -8,6 +8,23 @@ import { ProductCardComponent } from '../../shared/components/product-card.compo
   standalone: true,
   imports: [ProductCardComponent, RouterLink],
   template: `
+    <dialog #arrivalNotice class="arrival-notice" aria-labelledby="arrival-notice-title" aria-describedby="arrival-notice-intro">
+      <header class="arrival-notice__header">
+        <div><span>魚軒水族館 · 宅配須知</span><h2 id="arrival-notice-title">訂購前請先確認</h2><p id="arrival-notice-intro">收貨時的小提醒，讓我們更快協助您。</p></div>
+        <button type="button" class="arrival-notice__close" aria-label="關閉公告" (click)="arrivalNotice.close()" autofocus>×</button>
+      </header>
+      <div class="arrival-notice__body">
+        <ol>
+          <li><b>1</b><div><strong>開箱全程錄影</strong><p>收到貨後，請從外箱未拆封開始連續錄影，記錄包裝及商品狀況。</p></div></li>
+          <li><b>2</b><div><strong>確認商品與狀態</strong><p>請核對收到的商品、數量及狀態；若有異常，請保留相關影像。</p></div></li>
+          <li><b>3</b><div><strong>有問題請聯繫客服</strong><p>請於收到貨一小時內聯繫官方 LINE 客服，並提供訂單編號與開箱影片。</p></div></li>
+          <li><b>4</b><div><strong>魚軒線上商城正式開放</strong><p>魚軒水族館線上商城已於 12 月 8 日正式開放，歡迎隨時上線逛逛，挑選喜愛的水族商品！</p></div></li>
+          <li><b>5</b><div><strong>歡迎提供使用建議</strong><p>使用網站時若遇到問題，或有任何改進建議，歡迎透過官方 LINE 或告知管理員。我們會用心聆聽，持續改善您的使用體驗。</p></div></li>
+        </ol>
+        <p class="arrival-notice__note">配送時間為週一至週五，六日訂單順延至下週一配送；颱風天及連假暫停宅配服務。</p>
+        <div class="arrival-notice__actions"><a href="https://lin.ee/lXZexVN" target="_blank" rel="noopener noreferrer">聯繫 LINE 客服 ↗</a><button type="button" (click)="arrivalNotice.close()">我知道了</button></div>
+      </div>
+    </dialog>
     <section class="lobby-carousel" aria-label="門市照片輪播" aria-roledescription="輪播"
       (mouseenter)="pause()" (mouseleave)="resume()" (focusin)="pause()" (focusout)="onFocusOut($event)">
       @for (slide of slides; track slide; let i = $index) {
@@ -73,7 +90,11 @@ import { ProductCardComponent } from '../../shared/components/product-card.compo
               [queryParams]="{ category: category.slug }"
               [style.--accent]="category.accent"
             >
-              <span class="category-card__icon">{{ category.icon }}</span>
+              <span class="category-card__icon" aria-hidden="true">
+                @if (categoryImages[category.slug]; as image) {
+                  <img [src]="image" alt="" />
+                } @else { {{ category.icon }} }
+              </span>
               <div>
                 <small>{{ category.itemCount }} ITEMS</small>
                 <h3>{{ category.name }}</h3>
@@ -149,17 +170,17 @@ import { ProductCardComponent } from '../../shared/components/product-card.compo
         <div class="article-grid">
           <a routerLink="/guides/first-tank"
             ><span class="article-index">GUIDE 01</span>
-            <div class="article-art article-art--one">◌</div>
+            <div class="article-art"><img src="/images/guide-first-tank.png" alt="設有水草與過濾設備的淡水魚缸" loading="lazy" /></div>
             <h3>第一個魚缸怎麼選？新手尺寸與設備指南</h3>
             <p>5 分鐘閱讀 · 新手入門</p></a
           ><a routerLink="/guides/water"
             ><span class="article-index">GUIDE 02</span>
-            <div class="article-art article-art--two">≈</div>
+            <div class="article-art"><img src="/images/guide-water.png" alt="魚缸過濾器與水流" loading="lazy" /></div>
             <h3>看懂養水：硝化系統不是越久越好</h3>
             <p>7 分鐘閱讀 · 水質管理</p></a
           ><a routerLink="/guides/mix"
             ><span class="article-index">GUIDE 03</span>
-            <div class="article-art article-art--three">∞</div>
+            <div class="article-art"><img src="/images/guide-mix.png" alt="水草魚缸中的多種小型觀賞魚" loading="lazy" /></div>
             <h3>混養之前，先確認這四個條件</h3>
             <p>4 分鐘閱讀 · 魚種搭配</p></a
           >
@@ -168,6 +189,28 @@ import { ProductCardComponent } from '../../shared/components/product-card.compo
     </section>
   `,
   styles: [`
+    .arrival-notice { width: min(520px, calc(100% - 32px)); max-height: min(740px, calc(100dvh - 32px)); padding: 0; border: 0; border-radius: 20px; overflow-y: auto; color: #123f3d; background: #fff; box-shadow: 0 24px 80px #062d2d66; }
+    .arrival-notice::backdrop { background: rgba(4, 30, 31, .62); }
+    .arrival-notice__header { display: flex; justify-content: space-between; gap: 20px; padding: 26px 28px; color: white; background: #0d4a48; }
+    .arrival-notice__header span { color: #a5e4c8; font-size: 12px; font-weight: 700; letter-spacing: .08em; }
+    .arrival-notice__header h2 { margin: 8px 0; color: white; font-size: 25px; }
+    .arrival-notice__header p { margin: 0; color: #d7eae3; font-size: 13px; line-height: 1.6; }
+    .arrival-notice__close { flex: 0 0 36px; width: 36px; height: 36px; border: 1px solid #ffffff70; border-radius: 50%; background: transparent; color: white; font-size: 25px; line-height: 1; cursor: pointer; }
+    .arrival-notice__body { padding: 24px 28px 28px; }
+    .arrival-notice ol { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+    .arrival-notice li { display: flex; gap: 13px; align-items: flex-start; padding: 14px; border: 1px solid #e2ede7; border-radius: 12px; background: #f8fbf9; }
+    .arrival-notice li > b { flex: 0 0 26px; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 50%; background: #d7efe2; color: #176b4c; font-size: 13px; }
+    .arrival-notice li strong { font-size: 14px; }
+    .arrival-notice li p, .arrival-notice__note { margin: 5px 0 0; color: #607b73; font-size: 12px; line-height: 1.7; }
+    .arrival-notice__note { margin-top: 16px; }
+    .arrival-notice__actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 20px; }
+    .arrival-notice__actions a { color: #16774c; font-size: 13px; font-weight: 700; }
+    .arrival-notice__actions button { padding: 11px 22px; border: 0; border-radius: 999px; background: #0d4a48; color: white; font-weight: 700; cursor: pointer; }
+    .arrival-notice button:focus-visible, .arrival-notice a:focus-visible { outline: 3px solid #73c9a2; outline-offset: 3px; }
+    @media (max-width: 600px) { .arrival-notice__header, .arrival-notice__body { padding: 20px; } }
+    .guide-preview .article-art { overflow: hidden; }
+    .guide-preview .article-art img { display: block; width: 100%; height: 100%; object-fit: cover; }
+    .category-card__icon img { width: 60px; height: 60px; object-fit: contain; }
     .lobby-shade { position: absolute; inset: 0; background: linear-gradient(90deg, rgba(5, 37, 37, .32), rgba(5, 37, 37, .62)); pointer-events: none; }
     .lobby-connect { position: absolute; z-index: 1; top: 24px; right: 24px; width: min(520px, 43%); padding: 26px; border: 1px solid #ffffff45; border-radius: 20px; background: rgba(8, 57, 57, .86); box-shadow: 0 18px 55px #001f1d66; color: white; }
     .lobby-connect__intro > span { color: #ffac99; font-size: 11px; font-weight: 800; letter-spacing: .16em; }
@@ -220,8 +263,10 @@ import { ProductCardComponent } from '../../shared/components/product-card.compo
     @media (prefers-reduced-motion: reduce) { .featured-track { scroll-behavior: auto; } .featured-slide { transition: none; } }
   `],
 })
-export class HomePageComponent {
+export class HomePageComponent implements AfterViewInit {
   readonly store = inject(StoreService);
+  @ViewChild('arrivalNotice') private arrivalNotice!: ElementRef<HTMLDialogElement>;
+  readonly categoryImages: Record<string, string> = { fish: '/images/categories/Index_1.png', equipment: '/images/categories/Index_2.png', food: '/images/categories/Index_3.png' };
   readonly slides = Array.from({ length: 5 }, (_, index) => `/images/lobby/Lobby_${index + 1}.jpg`);
   readonly activeSlide = signal(0);
   readonly featuredIndex = signal(0);
@@ -248,6 +293,10 @@ export class HomePageComponent {
     this.store.startFeatured();
     effect(() => { this.store.featuredProducts(); requestAnimationFrame(() => this.onFeaturedScroll()); });
     inject(DestroyRef).onDestroy(() => { this.pause(); this.featuredObserver?.disconnect(); this.store.stopFeatured(); });
+  }
+  ngAfterViewInit(): void {
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    this.arrivalNotice.nativeElement.showModal();
   }
   move(offset: number): void { this.activeSlide.update(index => (index + offset + this.slides.length) % this.slides.length); }
   pause(): void { clearInterval(this.timer); this.timer = undefined; }

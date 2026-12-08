@@ -1,5 +1,5 @@
 import { CurrencyPipe, DatePipe } from '@angular/common';
-import { Component, ElementRef, ViewChild, inject, signal } from '@angular/core';
+import { Component, ElementRef, ViewChild, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { orderStatusName } from '../account/order-status';
 import { AfterSale, OrderDetail, OrderService, OrderStats, OrderSummary } from '../../core/services/order.service';
@@ -9,7 +9,7 @@ import { AfterSale, OrderDetail, OrderService, OrderStats, OrderSummary } from '
     selector: 'app-admin-orders-page', standalone: true, imports: [CurrencyPipe, DatePipe, FormsModule], template: `
 <!-- 2026-11-27：精簡頁面標題及上方留白。 -->
 <div class="admin-page-head orders-page-head"><div><h1>會員訂單</h1></div></div>
-<p role="status">{{message()}}</p>@if(stats();as s){<section class="admin-card editor-card"><h2>訂單概況</h2><div class="stats"><div><small>訂單總數</small><b>{{s.totalOrders}}</b></div><div><small>待付款</small><b>{{s.pendingPayment}}</b></div><div><small>核對中</small><b>{{s.pendingVerification}}</b></div><div><small>已取消</small><b>{{s.cancelled}}</b></div></div><p>訂單金額合計 {{s.totalAmount | currency:'TWD':'NT$' : '1.0-2'}} · 已付款 {{s.paidAmount | currency:'TWD':'NT$' : '1.0-2'}}（{{s.paidOrders}} 筆） · 已取消 {{s.cancelledAmount | currency:'TWD':'NT$' : '1.0-2'}} · 已確認退款 {{s.refundedAmount | currency:'TWD':'NT$' : '1.0-2'}}</p></section>}<!-- 2026-11-27：訂單列表依欄位排列，避免文字與金額重疊。 -->
+<p role="status">{{message()}}</p>@if(stats();as s){<section class="admin-card editor-card"><h2>訂單概況</h2><div class="stats"><div><small>訂單總數</small><b>{{s.totalOrders}}</b></div><div><small>已完成</small><b>{{completedOrders()}}</b></div><div><small>處理中</small><b>{{processingOrders()}}</b></div><div><small>已取消</small><b>{{s.cancelled}}</b></div></div><p>訂單金額合計 {{s.totalAmount | currency:'TWD':'NT$' : '1.0-2'}} · 已付款 {{s.paidAmount | currency:'TWD':'NT$' : '1.0-2'}}（{{s.paidOrders}} 筆） · 已取消 {{s.cancelledAmount | currency:'TWD':'NT$' : '1.0-2'}} · 已確認退款 {{s.refundedAmount | currency:'TWD':'NT$' : '1.0-2'}}</p></section>}<!-- 2026-11-27：訂單列表依欄位排列，避免文字與金額重疊。 -->
 <section class="admin-card editor-card order-list-card">
   <div class="order-list-heading"><div><h2>訂單列表</h2><p>查看訂單與會員資料</p></div><span>{{orders().length}} 筆訂單</span></div>
   @if(orders().length){
@@ -22,7 +22,7 @@ import { AfterSale, OrderDetail, OrderService, OrderStats, OrderSummary } from '
               <td class="order-number">{{o.orderNo}}</td>
               <td><div class="order-customer"><strong>{{o.customerName}}</strong><small>{{o.customerNo}}</small></div></td>
               <td class="order-date">{{o.orderedAt | date:'yyyy/MM/dd HH:mm'}}</td>
-              <td><span class="order-badge" [class.order-badge--review]="o.stat === '20'" [class.order-badge--paid]="o.stat === 'DD' || o.stat === '40'" [class.order-badge--cancelled]="o.stat === 'ZZ'">{{statusName(o.stat)}}</span></td>
+              <td><span class="order-badge" [class.order-badge--review]="o.stat === '20'" [class.order-badge--payment]="o.stat === 'DD'" [class.order-badge--paid]="o.stat === '40'" [class.order-badge--cancelled]="o.stat === 'ZZ'">{{statusName(o.stat)}}</span></td>
               <td class="amount-column order-amount">{{o.total | currency:'TWD':'NT$' : '1.0-2'}}</td>
               <td class="order-action"><button class="order-detail-button" type="button" (click)="openOrder(o.id, orderDialog)" [attr.aria-label]="'查看訂單 ' + o.orderNo + ' 明細'">查看明細 <span aria-hidden="true">→</span></button> @if(!o.isPaid && (!o.stat || o.stat === '10' || o.stat === 'ZZ')){<button class="order-detail-button" type="button" [disabled]="busy()" (click)="deleteOrder(o.id, o.orderNo)" [attr.aria-label]="'刪除訂單 ' + o.orderNo">刪除</button>}</td>
             </tr>
@@ -47,7 +47,7 @@ import { AfterSale, OrderDetail, OrderService, OrderStats, OrderSummary } from '
         <section class="admin-card order-info-card">
           <h3>繳費資料</h3>
           <dl class="order-fields">
-            <div><dt>訂單狀態</dt><dd><span class="order-badge" [class.order-badge--review]="d.order.stat === '20'" [class.order-badge--paid]="d.order.stat === 'DD' || d.order.stat === '30' || d.order.stat === '40'" [class.order-badge--cancelled]="d.order.stat === 'ZZ'">{{statusName(d.order.stat)}}</span></dd></div>
+            <div><dt>訂單狀態</dt><dd><span class="order-badge" [class.order-badge--review]="d.order.stat === '20'" [class.order-badge--payment]="d.order.stat === 'DD'" [class.order-badge--paid]="d.order.stat === '30' || d.order.stat === '40'" [class.order-badge--cancelled]="d.order.stat === 'ZZ'">{{statusName(d.order.stat)}}</span></dd></div>
             <!-- 2026-11-27：出貨後供管理員查詢託運單號。 -->
             @if(d.order.trackingNumber){<div><dt>託運單號</dt><dd><strong>{{d.order.trackingNumber}}</strong></dd></div>}
             <div><dt>轉帳後四碼</dt><dd><strong>{{d.order.transferLastFour || '尚未提交'}}</strong></dd></div>
@@ -124,6 +124,8 @@ export class AdminOrdersPageComponent {
     // 2026-11-27：後台列表及明細顯示 stat 對應的付款狀態。
     readonly statusName = orderStatusName;
     private service = inject(OrderService); orders = signal<OrderSummary[]>([]); stats = signal<OrderStats | null>(null); detail = signal<OrderDetail | null>(null); cases = signal<AfterSale[]>([]); message = signal(''); busy = signal(false); afterReason = ''; refundAmount = 0; returnQuantities: Record<number, number> = {};
+    readonly completedOrders = computed(() => this.orders().filter(order => order.stat === '40').length);
+    readonly processingOrders = computed(() => this.orders().filter(order => ['10', '20', 'DD', '30'].includes(order.stat ?? '')).length);
     // 2026-11-27：開啟明細對話框並防止關閉後的舊請求覆蓋資料。
     // 2026-11-27：用網站內對話框替代瀏覽器確認視窗。
     @ViewChild('orderDialog') private orderDialog!: ElementRef<HTMLDialogElement>;

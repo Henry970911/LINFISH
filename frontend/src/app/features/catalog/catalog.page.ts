@@ -107,17 +107,19 @@ import { ProductCardComponent } from '../../shared/components/product-card.compo
           >
         </div>
 
-        @if (filteredProducts().length) {
+        @if (store.loading()) {
+          <p>商品資料載入中…</p>
+        } @else if (filteredProducts().length) {
           <div class="product-grid product-grid--catalog">
             @for (product of filteredProducts(); track product.id) {
               <app-product-card [product]="product" />
             }
           </div>
-          @if (store.hasMore()) {
-            <button class="btn btn--dark" type="button" [disabled]="store.loading()" (click)="store.loadCatalog(false, true)">{{ store.loading() ? '載入中…' : '載入更多商品' }}</button>
-          }
-        } @else if (store.loading()) {
-          <p>商品資料載入中…</p>
+          <nav class="catalog-pagination" aria-label="商品列表分頁">
+            <button type="button" (click)="store.goToCatalogPage(store.catalogPage() - 1)" [disabled]="store.catalogPage() === 1">← 上一頁</button>
+            <span aria-live="polite">第 {{ store.catalogPage() }} / {{ store.catalogPageCount }} 頁</span>
+            <button type="button" (click)="store.goToCatalogPage(store.catalogPage() + 1)" [disabled]="!store.hasMore()">下一頁 →</button>
+          </nav>
         } @else if (store.catalogError()) {
           <div class="empty-state"><p role="alert">{{ store.catalogError() }}</p><button class="btn btn--dark" type="button" (click)="store.loadCatalog()">重新載入</button></div>
         } @else {
@@ -131,6 +133,14 @@ import { ProductCardComponent } from '../../shared/components/product-card.compo
       </section>
     </div>
   `,
+  styles: [`
+    .catalog-pagination { display: flex; align-items: center; justify-content: center; gap: 14px; margin: 30px 0; }
+    .catalog-pagination button { padding: 10px 16px; border: 1px solid #cbded4; border-radius: 10px; background: #f7fbf8; color: #245d49; font-weight: 600; cursor: pointer; }
+    .catalog-pagination button:not(:disabled):hover { background: #e8f5ed; }
+    .catalog-pagination button:disabled { opacity: .45; cursor: not-allowed; }
+    .catalog-pagination button:focus-visible { outline: 2px solid #28845c; outline-offset: 3px; }
+    .catalog-pagination span { color: #536e65; font-size: 13px; }
+  `],
 })
 export class CatalogPageComponent {
   readonly store = inject(StoreService);
