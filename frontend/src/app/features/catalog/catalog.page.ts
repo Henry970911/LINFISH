@@ -98,11 +98,12 @@ import { ProductCardComponent } from '../../shared/components/product-card.compo
             }
           </p>
           <label
-            >排序<select>
-              <option>最新上架</option>
-              <option>熱門程度</option>
-              <option>價格低至高</option>
-              <option>價格高至低</option>
+            >排序<select [value]="store.catalogSort()" (change)="store.setCatalogSort($any($event.target).value)">
+              <option value="newest">最新上架</option>
+              <!-- 熱門程度排序尚未實作，暫時隱藏，待排序依據確認後再啟用。
+              <option disabled>熱門程度（尚未開放）</option> -->
+              <option value="price_asc">價格低至高</option>
+              <option value="price_desc">價格高至低</option>
             </select></label
           >
         </div>

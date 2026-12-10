@@ -64,6 +64,7 @@ export class ProductCardComponent {
   private readonly router = inject(Router);
   readonly favoriteError = signal('');
 
+
   async toggleFavorite(): Promise<void> {
     this.favoriteError.set('');
     const session = await this.auth.getSession();

@@ -1,4 +1,4 @@
-import { Injectable, computed, effect, inject, signal } from '@angular/core';
+import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 import { environment } from '../../../environments/environment';
@@ -21,6 +21,7 @@ export class StoreService {
   private featuredActive = false;
   private readonly pageSize = 8;
   readonly catalogPage = signal(1);
+  readonly catalogSort = signal<'newest' | 'price_asc' | 'price_desc'>('newest');
   readonly catalogTotal = signal(0);
   get catalogPageCount(): number { return Math.max(1, Math.ceil(this.catalogTotal() / this.pageSize)); }
   readonly hasMore = signal(false);
@@ -77,6 +78,14 @@ export class StoreService {
     await this.loadCatalog();
   }
 
+  setCatalogSort(sort: string): void {
+    if (sort !== 'newest' && sort !== 'price_asc' && sort !== 'price_desc') return;
+    if (sort === this.catalogSort()) return;
+    this.catalogSort.set(sort);
+    this.catalogPage.set(1);
+    void this.loadCatalog();
+  }
+
   async loadCatalog(background = false): Promise<void> {
     if (background && this.loading()) return;
     const generation = ++this.loadGeneration;
@@ -84,7 +93,7 @@ export class StoreService {
     if (!background) this.loading.set(true);
     try {
       const [items, count] = await Promise.all([
-        this.fetchProducts({ ...this.query, limit: this.pageSize + 1, offset }),
+        this.fetchProducts({ ...this.query, sort: untracked(this.catalogSort), limit: this.pageSize + 1, offset }),
         this.fetchCatalogCount(this.query),
       ]);
       if (generation !== this.loadGeneration) return;

@@ -11,11 +11,12 @@ namespace LinfishAppcation.Controllers;
 public sealed class CatalogController(AppDbContext db, ProductImageService images) : ControllerBase
 {
     [HttpGet("products")]
-    public async Task<IActionResult> Products([FromQuery] string? group, [FromQuery] string? category, [FromQuery] string? q, [FromQuery] int? limit, [FromQuery] int offset, [FromQuery] long? productId, [FromQuery] bool featuredOnly, CancellationToken ct)
+    public async Task<IActionResult> Products([FromQuery] string? group, [FromQuery] string? category, [FromQuery] string? q, [FromQuery] int? limit, [FromQuery] int offset, [FromQuery] long? productId, [FromQuery] bool featuredOnly, [FromQuery] string? sort, CancellationToken ct)
     {
         Response.Headers.CacheControl = "private, no-store";
         if ((group?.Length ?? 0) > 32 || (category?.Length ?? 0) > 32 || (q?.Length ?? 0) > 120 ||
-            limit is < 1 or > 101 || offset < 0 || offset > 1_000_000 || productId is <= 0)
+            limit is < 1 or > 101 || offset < 0 || offset > 1_000_000 || productId is <= 0 ||
+            sort is not (null or "newest" or "price_asc" or "price_desc"))
             return BadRequest(new { message = "請檢查搜尋及分頁條件。" });
 
         var connection = (NpgsqlConnection)db.Database.GetDbConnection();
@@ -40,8 +41,14 @@ public sealed class CatalogController(AppDbContext db, ProductImageService image
                   and (@q is null or position(lower(@q) in lower(p2.product_name || ' ' || coalesce(p2.description,''))) > 0)
                   and (@productId is null or p2.id=@productId)
                   and (not @featuredOnly or p2.is_weekly_featured)
-                order by p2.id limit @limit offset @offset
-             ) order by p.id,s.id
+                order by
+                  case when @sort = 'price_asc' then (select min(s2.price) from cmepms.product_sku s2 where s2.product_id=p2.id and s2.is_active and not s2.is_deleted) end asc nulls last,
+                  case when @sort = 'price_desc' then (select max(s2.price) from cmepms.product_sku s2 where s2.product_id=p2.id and s2.is_active and not s2.is_deleted) end desc nulls last,
+                  p2.cre_date desc, p2.id desc limit @limit offset @offset
+             ) order by
+                  case when @sort = 'price_asc' then (select min(s2.price) from cmepms.product_sku s2 where s2.product_id=p.id and s2.is_active and not s2.is_deleted) end asc nulls last,
+                  case when @sort = 'price_desc' then (select max(s2.price) from cmepms.product_sku s2 where s2.product_id=p.id and s2.is_active and not s2.is_deleted) end desc nulls last,
+                  p.cre_date desc, p.id desc, s.id
             """;
 
         await using var cmd = new NpgsqlCommand(sql, connection); cmd.Parameters.AddWithValue("member", User.Identity?.IsAuthenticated == true);
@@ -52,6 +59,7 @@ public sealed class CatalogController(AppDbContext db, ProductImageService image
         cmd.Parameters.AddWithValue("limit", limit ?? 25);
         cmd.Parameters.AddWithValue("offset", offset);
         cmd.Parameters.AddWithValue("featuredOnly", featuredOnly);
+        cmd.Parameters.AddWithValue("sort", sort ?? "newest");
 
         await using var r = await cmd.ExecuteReaderAsync(ct);
 
