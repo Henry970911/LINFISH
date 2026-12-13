@@ -6,7 +6,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
   standalone: true,
   imports: [RouterLink],
   template: `<article class="guide-article">
-    <a class="guide-back" routerLink="/guides">← 水族小教室</a>
+    <a class="guide-back" routerLink="/guides">← 水族教室</a>
     <div class="guide-intro">
       <header>
         <span class="eyebrow">BEGINNER'S GUIDE</span>

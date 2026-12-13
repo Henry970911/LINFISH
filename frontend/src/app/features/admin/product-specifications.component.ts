@@ -81,6 +81,7 @@ export class ProductSpecificationsComponent {
     {key:'pairCount',label:'對數',unit:'對',min:1,max:100000000,step:1},
     {key:'size',label:'尺寸',type:'select',options:['S','M','L','XL','XXL']},
     {key:'color',label:'顏色',type:'select',options:['黑色','紅色','彩色','白色','橘色','黃色','藍色','綠色']},
+    {key:'sex',label:'性別',type:'select',options:['公','母','公母混']},
   ];
   readonly equipment: SpecField[] = [
     {key:'size',label:'尺寸',type:'select',options:['S','M','L','XL','XXL']},

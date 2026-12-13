@@ -9,7 +9,7 @@ import { ProductCardComponent } from '../../shared/components/product-card.compo
   standalone: true,
   imports: [ProductCardComponent, RouterLink],
   template: `
-    <section class="page-hero page-hero--catalog">
+    <section class="page-hero page-hero--catalog" [class.page-hero--new]="newOnly()">
       <div class="container">
         <div>
           <span class="eyebrow">ONLINE SHOP</span>
@@ -187,6 +187,7 @@ export class CatalogPageComponent {
   });
 
   readonly pageDescription = computed(() => {
+    if (this.newOnly()) return '看看本週新到的魚隻與水族用品，為你的水族生活增添新發現。';
     const group = this.store
       .catalogFilterGroups()
       .find((item) => item.slug === this.selectedGroup());

@@ -22,7 +22,7 @@ export const CATEGORIES: Category[] = [
   {
     id: 3,
     slug: 'food',
-    name: '飼料',
+    name: '各式飼料',
     icon: '🌿',
     description: '小型魚、金魚、錦鯉與龍魚飼料等',
     accent: '#e8f3d9',
@@ -66,7 +66,7 @@ export const CATALOG_FILTER_GROUPS: CatalogFilterGroup[] = [
   },
   {
     slug: 'food',
-    name: '飼料',
+    name: '各式飼料',
     itemCount: 18,
     description: '依魚種、食性與顆粒大小選擇日常飼料。',
     options: [

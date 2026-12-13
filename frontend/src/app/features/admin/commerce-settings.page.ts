@@ -6,7 +6,7 @@ import { environment } from '../../../environments/environment';
 interface Tax {id:number;name:string;ratePercent:number;priceIncludesTax:boolean;allowMixed:boolean;isActive:boolean}
 interface Shipping {id:number;name:string;temperatureZone:string;baseFee:number;freeThreshold:number|null;isActive:boolean}
 @Component({selector:'app-commerce-settings',standalone:true,imports:[FormsModule],template:`
-<div class="admin-page-head settings-page-head"><div><span>營運設定</span><h1>稅別與物流設定</h1></div></div>
+<div class="admin-page-head settings-page-head"><div><h1>稅別與物流設定</h1></div></div>
 @if(message()){<p role="status">{{message()}}</p>}
 <section class="settings-section"><div class="settings-heading"><div><span class="settings-kicker">TAX SETTINGS</span><h2>稅別管理 <small>{{taxes().length}} 項</small></h2><p>管理商品適用的稅率與結帳規則。</p></div><button type="button" class="admin-primary-btn" (click)="newTax()">＋ 新增稅別</button></div>
 <div class="settings-grid">@for(t of taxes();track t.id){<article class="setting-card"><div class="setting-card__top"><h3>{{t.name}}</h3><button type="button" class="setting-switch" [class.is-enabled]="t.isActive" role="switch" [attr.aria-checked]="t.isActive" [attr.aria-label]="t.name + '稅別啟用狀態'" [disabled]="busy()" (click)="toggleActive('taxes',t)"><span>{{t.isActive?'啟用':'不啟用'}}</span><i aria-hidden="true"></i></button></div><div class="setting-value">{{t.ratePercent}}<small>%</small></div><div class="setting-tags"><span>{{t.priceIncludesTax?'售價含稅':'結帳加稅'}}</span><span>{{t.allowMixed?'可混合結帳':'不可混合結帳'}}</span></div><button type="button" class="setting-edit" (click)="editTax(t)">編輯設定 <span>→</span></button></article>}@empty{<p class="settings-empty">尚無稅別，請新增商品適用的稅別。</p>}</div>

@@ -163,7 +163,7 @@ import { ProductCardComponent } from '../../shared/components/product-card.compo
         <div class="section-heading">
           <div>
             <span class="eyebrow">AQUARIUM NOTES</span>
-            <h2>水族小教室</h2>
+            <h2>水族教室</h2>
           </div>
           <a class="text-link" routerLink="/guides">閱讀全部文章 <span>→</span></a>
         </div>

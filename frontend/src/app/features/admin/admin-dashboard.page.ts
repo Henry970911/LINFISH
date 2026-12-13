@@ -10,7 +10,6 @@ import { RouterLink } from '@angular/router';
     <section class="ops-dashboard">
       <header class="ops-dashboard__head">
         <div>
-          <span class="ops-eyebrow">魚軒水族館營運管理</span>
           <h1>管理控制中心</h1>
         </div>
         <div class="ops-date">

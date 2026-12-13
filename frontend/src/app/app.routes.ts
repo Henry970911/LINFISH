@@ -88,7 +88,7 @@ export const routes: Routes = [
       },
       {
         path: 'guides',
-        title: '水族小教室｜魚軒水族館',
+        title: '水族教室｜魚軒水族館',
         loadComponent: () =>
           import('./features/content/guides.page').then((m) => m.GuidesPageComponent),
       },

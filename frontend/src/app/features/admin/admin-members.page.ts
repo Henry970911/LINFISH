@@ -15,8 +15,9 @@ interface PendingChange { member: AdminMember; kind: 'tier' | 'status'; }
 @Component({
   selector: 'app-admin-members-page', standalone: true, imports: [DatePipe, FormsModule],
   template: `
-    <div class="admin-page-head"><div><h1>會員管理</h1><p>查看會員資料，管理會員等級與帳號狀態。</p></div></div>
+    <div class="admin-page-head"><div><h1>會員管理</h1></div></div>
     <section class="admin-card members-card">
+      <p class="members-description">查看會員資料，管理會員等級與帳號狀態。</p>
       <form class="members-filters" (ngSubmit)="search()">
         <label>搜尋會員<input name="keyword" [(ngModel)]="keyword" maxlength="100" placeholder="姓名、會員編號、Email 或電話" /></label>
         <label>會員等級<select name="tier" [(ngModel)]="tier"><option value="">全部等級</option><option value="Regular">一般會員</option><option value="VIP">VIP 會員</option></select></label>
@@ -63,6 +64,7 @@ interface PendingChange { member: AdminMember; kind: 'tier' | 'status'; }
   `,
   styles: [`
     .members-card { display:grid; gap:16px; }
+    .members-description { margin: 0; color: #6d7d7d; font-size: 12px; }
     .members-filters { display:grid; grid-template-columns:minmax(220px,2fr) 1fr 1fr auto; gap:12px; align-items:end; }
     .members-filters label { display:grid; gap:7px; font-size:12px; font-weight:700; }
     .members-filters input, .members-filters select { min-height:42px; width:100%; padding:8px 10px; border:1px solid #d9e2dd; border-radius:8px; background:#fff; }

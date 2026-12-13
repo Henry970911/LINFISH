@@ -244,3 +244,82 @@ button { color: inherit; }
   .page-hero--compact .checkout-steps { display: flex; gap: 8px; }
   .page-hero--compact .checkout-steps span { width: 18px; }
 }
+
+/* 魚軒分類選單 */
+.nav-category { position: relative; display: flex; align-items: center; }
+.nav-category__toggle { display: none; }
+.nav-subcategories { position: absolute; top: 100%; left: 50%; z-index: 25; width: 320px; padding: 0 18px 14px; overflow: hidden; visibility: hidden; opacity: 0; transform: translate(-50%, 10px); pointer-events: none; background: #fff; border: 1px solid #dce9e5; border-radius: 0 0 18px 18px; box-shadow: 0 24px 55px rgba(8,56,60,.18); transition: opacity .22s ease, transform .22s ease, visibility .22s; }
+.nav-subcategories--open { visibility: visible; opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+.nav-subcategories__heading { position: relative; margin: 0 -18px 10px; padding: 19px 24px 18px; overflow: hidden; color: white; background: linear-gradient(120deg, #0b4144, #176c68); }
+.nav-subcategories__heading::after { content: ''; position: absolute; width: 85px; height: 85px; right: -8px; top: -23px; border: 1px solid rgba(255,255,255,.25); border-radius: 50%; box-shadow: 0 0 0 13px rgba(255,255,255,.05), 0 0 0 27px rgba(255,255,255,.04); }
+.nav-subcategories__heading span, .nav-subcategories__heading strong, .nav-subcategories__heading small { display: block; position: relative; z-index: 1; }
+.nav-subcategories__heading span { color: #a5d5cb; font-size: 9px; font-weight: 800; letter-spacing: .18em; }
+.nav-subcategories__heading strong { margin: 5px 0 3px; font-size: 19px; letter-spacing: .08em; }
+.nav-subcategories__heading small { color: #d9eae5; font-size: 11px; }
+.nav-subcategories__list { display: grid; }
+.nav-inner .nav-subcategories a { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 7px; font-size: 13px; font-weight: 600; line-height: 1.45; transition: background .2s, color .2s, transform .2s; }
+.nav-inner .nav-subcategories a:hover, .nav-inner .nav-subcategories a:focus-visible { color: #0b6159; background: #e8f5f0; transform: translateX(4px); }
+.nav-inner .nav-subcategories a::after { display: none; }
+.nav-subcategories__number { color: #8caaa3; font-size: 10px; font-weight: 700; letter-spacing: .06em; }
+@media (max-width: 820px) {
+  .main-nav--open { max-height: min(75vh, 700px); overflow-y: auto; }
+  .nav-inner { align-items: start; }
+  .nav-category { flex-wrap: wrap; }
+  .nav-category__toggle { display: block; padding: 8px; border: 0; color: #28766d; background: transparent; font-size: 11px; cursor: pointer; }
+  .nav-subcategories { position: static; display: none; width: 100%; padding: 0 8px 8px; border: 1px solid #e1eee9; border-radius: 10px; box-shadow: none; transform: none; }
+  .nav-subcategories--open { display: block; transform: none; }
+  .nav-subcategories__heading { margin: 0 -8px 5px; padding: 12px; }
+  .nav-subcategories__heading strong { font-size: 15px; }
+  .nav-inner .nav-subcategories a { padding: 8px; }
+}
+@media (prefers-reduced-motion: reduce) { .nav-subcategories, .nav-inner .nav-subcategories a { transition: none; } }
+
+/* 分類選單互動 */
+.nav-inner .nav-category__link { display: inline-flex; align-items: center; gap: 8px; padding: 9px 12px; border-radius: 9px; transition: background .2s ease, color .2s ease; }
+.nav-inner .nav-category__link::after { display: none; }
+.nav-inner .nav-category__link:hover, .nav-inner .nav-category__link:focus-visible, .nav-inner .nav-category__link--open { color: #fff; background: var(--deep); }
+.nav-category__arrow { width: 7px; height: 7px; flex: none; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: translateY(-2px) rotate(45deg); transition: transform .22s ease; }
+.nav-category__link--open .nav-category__arrow { transform: translateY(2px) rotate(225deg); }
+.nav-inner .nav-subcategories a:hover, .nav-inner .nav-subcategories a:focus-visible { color: #fff; background: var(--deep); }
+.nav-inner .nav-subcategories a:hover .nav-subcategories__number, .nav-inner .nav-subcategories a:focus-visible .nav-subcategories__number { color: #a8ddd1; }
+@media (max-width: 820px) { .nav-inner .nav-category__link { padding: 8px; } }
+@media (prefers-reduced-motion: reduce) { .nav-category__arrow, .nav-inner .nav-category__link { transition: none; } }
+
+/* 頂端配送公告 */
+.announcement { gap: 18px; }
+.announcement__ticker { min-width: 0; flex: 1; overflow: hidden; }
+.announcement__track { display: flex; width: max-content; animation: announcement-scroll 22s linear infinite; }
+.announcement__track span { flex: none; padding-right: 5rem; white-space: nowrap; }
+.announcement__ticker:hover .announcement__track { animation-play-state: paused; }
+.announcement > a { flex: none; white-space: nowrap; }
+@keyframes announcement-scroll { to { transform: translateX(-50%); } }
+@media (prefers-reduced-motion: reduce) { .announcement__track { width: auto; animation: none; } .announcement__track span:first-child { white-space: normal; padding-right: 0; } .announcement__track span + span { display: none; } }
+
+/* 本週新品標記 */
+.nav-inner .nav-new { position: relative; display: inline-block; margin-left: 5px; padding: 2px 5px; overflow: hidden; border-radius: 5px; color: #fff; background: linear-gradient(125deg, #e75e4c, #ff9b6b); font-size: 9px; font-weight: 900; letter-spacing: .04em; line-height: 1.15; vertical-align: 2px; box-shadow: 0 2px 8px rgba(223,98,78,.35); animation: nav-new-bounce 2.8s ease-in-out infinite; }
+.nav-new::after { content: ''; position: absolute; inset: -50% auto -50% -65%; width: 35%; background: rgba(255,255,255,.7); transform: skewX(-20deg); animation: nav-new-shine 2.8s ease-in-out infinite; }
+@keyframes nav-new-bounce { 0%, 70%, 100% { transform: translateY(0) rotate(0); } 76% { transform: translateY(-3px) rotate(-5deg); } 82% { transform: translateY(0) rotate(3deg); } 88% { transform: translateY(-2px) rotate(-2deg); } 94% { transform: translateY(0) rotate(0); } }
+@keyframes nav-new-shine { 0%, 60% { left: -65%; } 83%, 100% { left: 145%; } }
+@media (prefers-reduced-motion: reduce) { .nav-inner .nav-new, .nav-new::after { animation: none; } }
+
+/* 首頁商品分類區上下留白 */
+.section.categories-section { padding-block: 45px; }
+@media (max-width: 560px) { .section.categories-section { padding-block: 35px; } }
+
+/* 本週新品標題區 */
+.page-hero--new { min-height: 0; padding: 14px 0; }
+@media (max-width: 560px) { .page-hero--new { min-height: 0; padding: 14px 0; } }
+
+/* 後台頁面標題間距以商品列表為基準；訂單頁已於元件內調整。 */
+.admin-content .admin-page-head:not(.orders-page-head) { margin-top: -12px; margin-bottom: 18px; }
+.admin-content .admin-page-head h1 { margin: 0; }
+@media (max-width: 700px) { .admin-content .admin-page-head:not(.orders-page-head) { margin-top: -5px; } }
+
+/* 後台各頁標題使用商品列表的字級和間距。 */
+.ops-content .admin-page-head:not(.orders-page-head), .ops-content .ops-dashboard__head, .ops-content .module-head { min-height: 40px; margin-top: -12px; margin-bottom: 18px; align-items: center; }
+.ops-content .admin-page-head h1, .ops-content .ops-dashboard__head h1, .ops-content .module-head h1 { margin: 0; font-family: var(--font); font-size: 28px; font-weight: 700; line-height: 1.25; letter-spacing: normal; }
+.ops-content .ops-dashboard, .ops-content .module-page { margin-top: 0; }
+@media (max-width: 700px) { .ops-content .admin-page-head:not(.orders-page-head), .ops-content .ops-dashboard__head, .ops-content .module-head { margin-top: -5px; } }
+
+.ops-content .orders-page-head { min-height: 40px; align-items: center; margin-bottom: 18px; }
+.ops-content .ops-date { padding: 2px 10px; gap: 0; }

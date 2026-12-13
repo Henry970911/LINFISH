@@ -32,7 +32,7 @@ public sealed class AdminCommerceController(AppDbContext db, ProductImageService
     public async Task<IActionResult> MainCategories(CancellationToken ct)
     {
         await Connection.OpenAsync(ct);
-        await using var cmd = new NpgsqlCommand("select pro_no,pro_name from cmepms.protyp order by id", Connection);
+        await using var cmd = new NpgsqlCommand("select pro_no,case when pro_no = 'FEEI' then '各式飼料' else pro_name end from cmepms.protyp order by id", Connection);
         await using var reader = await cmd.ExecuteReaderAsync(ct);
         var items = new List<object>();
         while (await reader.ReadAsync(ct)) items.Add(new { proNo = reader.GetString(0), name = reader.GetString(1) });

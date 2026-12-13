@@ -5,7 +5,8 @@ describe('商品規格輸入', () => {
   it('依主分類提供不同欄位，並加總獨立庫存', () => {
     const component = new ProductSpecificationsComponent();
     component.category = 'FISI';
-    expect(component.fields.map(x=>x.key)).toEqual(['lengthCm', 'pairCount', 'size', 'color']);
+    expect(component.fields.map(x=>x.key)).toEqual(['lengthCm', 'pairCount', 'size', 'color', 'sex']);
+    expect(component.fish.find(x => x.key === 'sex')?.options).toEqual(['公', '母', '公母混']);
     expect(component.fish.find(x => x.key === 'color')?.options).toEqual(['黑色', '紅色', '彩色', '白色', '橘色', '黃色', '藍色', '綠色']);
     expect(component.fish.find(x => x.key === 'size')?.options).toEqual(['S', 'M', 'L', 'XL', 'XXL']);
     component.add(); component.add();
