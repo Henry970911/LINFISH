@@ -685,6 +685,7 @@ export class AdminCommercePageComponent implements OnDestroy {
     this.clearPending();
     this.images.set([]);
     this.skus.set([]);
+    this.resetPriceRows();
     this.resetSku();
     this.reset();
     this.selected.set(null);

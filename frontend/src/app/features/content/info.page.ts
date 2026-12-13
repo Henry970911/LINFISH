@@ -53,7 +53,7 @@ import { DeliveryNoticeComponent } from '../../shared/components/delivery-notice
             <p>以下內容為前端展示文字，正式營運前需依實際物流、金流與活體配送政策確認。</p>
             <h3>宅配時間</h3>
             <ol>
-              <li><b>宅配日</b><span>週一至週五。</span></li>
+              <li><b>宅配日</b><span>週一至週四。</span></li>
               <li><b>六日訂單</b><span>順延到下週一配送。</span></li>
               <li><b>暫停宅配</b><span>颱風天、連假停止宅配服務。</span></li>
             </ol>

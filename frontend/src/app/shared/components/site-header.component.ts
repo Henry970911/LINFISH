@@ -9,10 +9,10 @@ import { StoreService } from '../../core/services/store.service';
   imports: [FormsModule, RouterLink, RouterLinkActive],
   template: `
     <div class="announcement">
-      <div class="announcement__ticker" role="img" aria-label="週一至週五宅配，六日訂單順延至下週一配送">
+      <div class="announcement__ticker" role="img" aria-label="週一至週四宅配，六日訂單順延至下週一配送">
         <div class="announcement__track" aria-hidden="true">
-          <span>週一至週五宅配（六日訂單順延至下週一配送）</span>
-          <span>週一至週五宅配（六日訂單順延至下週一配送）</span>
+          <span>週一至週四宅配（六日訂單順延至下週一配送）</span>
+          <span>週一至週四宅配（六日訂單順延至下週一配送）</span>
         </div>
       </div>
       <a routerLink="/info/shipping">配送須知 →</a>

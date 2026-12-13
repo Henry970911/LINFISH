@@ -53,7 +53,7 @@ import { RouterLink } from '@angular/router';
             </div>
             <div>
               <h3>宅配時間</h3>
-              <p>週一至週五<br />六日訂單順延到下週一配送</p>
+              <p>週一至週四<br />六日訂單順延到下週一配送</p>
               <p>颱風天、連假停止宅配服務</p>
             </div>
           </div>

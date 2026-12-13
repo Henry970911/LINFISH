@@ -30,7 +30,7 @@ import { FormsModule } from '@angular/forms';
         <div class="service-hours">
           <b>宅配時間</b>
           <span>
-            週一至週五（六日訂單順延到下週一配送）<br />
+            週一至週四（六日訂單順延到下週一配送）<br />
             颱風天、連假停止宅配服務
           </span>
         </div>
@@ -69,6 +69,7 @@ import { FormsModule } from '@angular/forms';
     </div>
   </section>`,
   styles: [`
+    .service-hours { display: grid; grid-template-columns: 6em minmax(0, 1fr); gap: 1rem; align-items: start; }
     .contact-form label { min-width: 0; }
     .contact-form textarea { resize: vertical; max-width: 100%; }
   `],

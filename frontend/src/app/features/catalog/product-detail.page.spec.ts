@@ -3,6 +3,30 @@ import { vi } from 'vitest';
 import { ProductDetailPageComponent, youtubeVideoId } from './product-detail.page';
 
 describe('商品規格顯示', () => {
+  it('混合容量與重量時只顯示有值的選項，並依已選條件限制組合', () => {
+    const page = Object.create(ProductDetailPageComponent.prototype) as ProductDetailPageComponent;
+    Object.assign(page, {
+      product: () => ({ skus: [
+        { id: 1, attributes: { ml: 120, pellet: '小顆粒' } },
+        { id: 2, attributes: { ml: 250, pellet: '大顆粒' } },
+        { id: 3, attributes: { g: 350, pellet: '小顆粒' } },
+      ] }),
+      selectedAttributes: { ml: '120' },
+      videoSelected: { set: vi.fn() }, selectedImage: { set: vi.fn() }, message: { set: vi.fn() },
+    });
+    expect(page.attributeValues('ml')).toEqual(['120', '250']);
+    expect(page.attributeValues('g')).toEqual(['350']);
+    expect(page.attributeAvailable('pellet', '小顆粒')).toBe(true);
+    expect(page.attributeAvailable('pellet', '大顆粒')).toBe(false);
+    expect(page.attributeAvailable('g', '350')).toBe(false);
+    expect(page.matchingSkus()).toEqual([]);
+    page.selectAttribute('pellet', '小顆粒');
+    expect(page.matchingSkus().map(s => s.id)).toEqual([1]);
+    page.selectAttribute('ml', '120');
+    expect(page.attributeAvailable('g', '350')).toBe(true);
+    page.selectAttribute('g', '350');
+    expect(page.matchingSkus().map(s => s.id)).toEqual([3]);
+  });
   it('加入購物車時優先使用所選規格圖片，沒有時使用商品主圖', () => {
     const page = Object.create(ProductDetailPageComponent.prototype) as ProductDetailPageComponent;
     const addToCart = vi.fn();

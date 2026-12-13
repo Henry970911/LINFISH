@@ -21,7 +21,7 @@ import { ProductCardComponent } from '../../shared/components/product-card.compo
           <li><b>4</b><div><strong>魚軒線上商城正式開放</strong><p>魚軒水族館線上商城已於 12 月 8 日正式開放，歡迎隨時上線逛逛，挑選喜愛的水族商品！</p></div></li>
           <li><b>5</b><div><strong>歡迎提供使用建議</strong><p>使用網站時若遇到問題，或有任何改進建議，歡迎透過官方 LINE 或告知管理員。我們會用心聆聽，持續改善您的使用體驗。</p></div></li>
         </ol>
-        <p class="arrival-notice__note">配送時間為週一至週五，六日訂單順延至下週一配送；颱風天及連假暫停宅配服務。</p>
+        <p class="arrival-notice__note">配送時間為週一至週四，六日訂單順延至下週一配送；颱風天及連假暫停宅配服務。</p>
         <div class="arrival-notice__actions"><a href="https://lin.ee/lXZexVN" target="_blank" rel="noopener noreferrer">聯繫 LINE 客服 ↗</a><button type="button" (click)="arrivalNotice.close()">我知道了</button></div>
       </div>
     </dialog>
