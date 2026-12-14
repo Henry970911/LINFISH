@@ -118,7 +118,7 @@ import { ProductCardComponent } from '../../shared/components/product-card.compo
         </div>
         @if (group.products.length) {
           <div class="featured-carousel" [attr.aria-label]="group.title">
-            <div class="featured-track" (mouseenter)="pauseFeatured($event)" (mouseleave)="resumeFeatured($event)" (focusin)="pauseFeatured($event)" (focusout)="resumeFeatured($event)">
+            <div class="featured-track" (mouseenter)="pauseFeatured($event)" (mouseleave)="resumeFeatured($event)" (focusin)="pauseFeatured($event)" (focusout)="resumeFeatured($event)" (pointerdown)="startFeaturedDrag($event)" (pointermove)="moveFeaturedDrag($event)" (pointerup)="endFeaturedDrag($event)" (pointercancel)="endFeaturedDrag($event)" (dragstart)="$event.preventDefault()">
               @for (product of group.products; track product.id) {
                 <div class="featured-slide"><app-product-card [product]="product" /></div>
               }
@@ -228,6 +228,8 @@ import { ProductCardComponent } from '../../shared/components/product-card.compo
     .featured-carousel { position: relative; }
     .featured-track { display: flex; gap: 16px; overflow-x: auto; scroll-behavior: auto; padding: 10px 2px 12px; scrollbar-width: none; }
     .featured-track::-webkit-scrollbar { display: none; }
+    .featured-track { cursor: grab; }
+    .featured-track.is-dragging { cursor: grabbing; user-select: none; }
     .featured-slide { flex: 0 0 clamp(190px, 16vw, 230px); scroll-snap-align: start; min-width: 0; transform: scale(.97); transition: transform .25s; }
     .featured-slide.is-current { transform: scale(1); }
     .featured-footer { display: flex; justify-content: flex-end; margin-top: 4px; }
@@ -274,13 +276,19 @@ export class HomePageComponent implements AfterViewInit {
   private featuredAnimation?: number;
   private featuredLastFrame = 0;
   private featuredPositions = new WeakMap<HTMLElement, number>();
+  private featuredDrag?: { track: HTMLElement; pointerId: number; startX: number; startScroll: number; moved: boolean };
+  private suppressFeaturedClick = false;
+  private readonly blockDraggedClick = (event: MouseEvent) => {
+    if (this.suppressFeaturedClick) { event.preventDefault(); event.stopPropagation(); this.suppressFeaturedClick = false; }
+  };
   private readonly reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   private readonly host: ElementRef<HTMLElement> = inject(ElementRef);
 
   constructor() {
     this.resume();
     this.store.startFeatured();
-    inject(DestroyRef).onDestroy(() => { this.pause(); if (this.featuredAnimation !== undefined) cancelAnimationFrame(this.featuredAnimation); this.store.stopFeatured(); });
+    this.host.nativeElement.addEventListener('click', this.blockDraggedClick, true);
+    inject(DestroyRef).onDestroy(() => { this.pause(); if (this.featuredAnimation !== undefined) cancelAnimationFrame(this.featuredAnimation); this.host.nativeElement.removeEventListener('click', this.blockDraggedClick, true); this.store.stopFeatured(); });
   }
   ngAfterViewInit(): void {
     window.scrollTo({ top: 0, behavior: 'instant' });
@@ -300,9 +308,42 @@ export class HomePageComponent implements AfterViewInit {
   }
   resumeFeatured(event: Event): void {
     const track = event.currentTarget as HTMLElement;
-    if (event.type === 'mouseleave') delete track.dataset['hovered'];
+    if (event.type === 'mouseleave') {
+      delete track.dataset['hovered'];
+      if (this.featuredDrag?.track === track && !this.featuredDrag.moved) this.featuredDrag = undefined;
+    }
     else if (!track.contains((event as FocusEvent).relatedTarget as Node | null)) delete track.dataset['focused'];
     this.featuredPositions.set(track, track.scrollLeft);
+  }
+  startFeaturedDrag(event: PointerEvent): void {
+    if (event.pointerType !== 'mouse' || event.button !== 0) return;
+    const track = event.currentTarget as HTMLElement;
+    if (track.scrollWidth <= track.clientWidth) return;
+    this.featuredDrag = { track, pointerId: event.pointerId, startX: event.clientX, startScroll: track.scrollLeft, moved: false };
+  }
+  moveFeaturedDrag(event: PointerEvent): void {
+    const drag = this.featuredDrag;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const distance = event.clientX - drag.startX;
+    if (!drag.moved && Math.abs(distance) < 5) return;
+    if (!drag.moved) drag.track.setPointerCapture(event.pointerId);
+    drag.moved = true;
+    drag.track.classList.add('is-dragging');
+    drag.track.scrollLeft = drag.startScroll - distance;
+    this.featuredPositions.set(drag.track, drag.track.scrollLeft);
+    event.preventDefault();
+  }
+  endFeaturedDrag(event: PointerEvent): void {
+    const drag = this.featuredDrag;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    drag.track.classList.remove('is-dragging');
+    if (drag.track.hasPointerCapture(event.pointerId)) drag.track.releasePointerCapture(event.pointerId);
+    if (drag.moved && event.type === 'pointerup') {
+      this.suppressFeaturedClick = true;
+      setTimeout(() => { this.suppressFeaturedClick = false; }, 0);
+    }
+    this.featuredPositions.set(drag.track, drag.track.scrollLeft);
+    this.featuredDrag = undefined;
   }
   private animateFeatured(time: number): void {
     const elapsed = this.featuredLastFrame ? Math.min(time - this.featuredLastFrame, 50) : 0;
@@ -310,7 +351,7 @@ export class HomePageComponent implements AfterViewInit {
     if (!this.reducedMotion.matches) {
       this.host.nativeElement.querySelectorAll<HTMLElement>('.featured-track').forEach(track => {
         const max = track.scrollWidth - track.clientWidth;
-        if (max <= 1 || track.dataset['hovered'] || track.dataset['focused']) return;
+        if (max <= 1 || track.dataset['hovered'] || track.dataset['focused'] || this.featuredDrag?.track === track) return;
         const previous = this.featuredPositions.get(track) ?? track.scrollLeft;
         const position = Math.abs(track.scrollLeft - previous) > 2 ? track.scrollLeft : previous;
         const next = position >= max - 1 ? 0 : Math.min(max, position + elapsed * 0.04);
