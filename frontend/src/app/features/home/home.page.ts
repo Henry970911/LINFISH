@@ -1,4 +1,4 @@
-import { AfterViewInit, Component, DestroyRef, ElementRef, ViewChild, effect, inject, signal } from '@angular/core';
+import { AfterViewInit, Component, DestroyRef, ElementRef, ViewChild, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { StoreService } from '../../core/services/store.service';
 import { ProductCardComponent } from '../../shared/components/product-card.component';
@@ -107,36 +107,32 @@ import { ProductCardComponent } from '../../shared/components/product-card.compo
       </div>
     </section>
 
+    @for (group of featuredGroups(); track group.slug) {
     <section class="section section--tinted featured-section">
       <div class="container">
         <div class="section-heading">
           <div>
-            <span class="eyebrow">CURATED THIS WEEK</span>
-            <h2>本週精選</h2>
+            <span class="eyebrow">POPULAR PRODUCTS</span>
+            <h2>{{ group.title }}</h2>
           </div>
         </div>
-        @if (store.featuredProducts().length) {
-          <div class="featured-carousel" aria-label="本週精選商品">
-            @if (store.featuredProducts().length > 1) {
-              <button class="featured-arrow featured-arrow--previous" type="button" (click)="moveFeatured(-1)" [disabled]="!featuredCanPrevious()" aria-label="查看前面的精選商品">‹</button>
-            }
-            <div #featuredTrack class="featured-track" (scroll)="onFeaturedScroll()">
-              @for (product of store.featuredProducts(); track product.id; let index = $index) {
-                <div class="featured-slide" [class.is-current]="index === featuredIndex() % store.featuredProducts().length"><app-product-card [product]="product" /></div>
+        @if (group.products.length) {
+          <div class="featured-carousel" [attr.aria-label]="group.title">
+            <div class="featured-track" (mouseenter)="pauseFeatured($event)" (mouseleave)="resumeFeatured($event)" (focusin)="pauseFeatured($event)" (focusout)="resumeFeatured($event)">
+              @for (product of group.products; track product.id) {
+                <div class="featured-slide"><app-product-card [product]="product" /></div>
               }
             </div>
-            @if (store.featuredProducts().length > 1) {
-              <button class="featured-arrow featured-arrow--next" type="button" (click)="moveFeatured(1)" [disabled]="!featuredCanNext()" aria-label="查看後面的精選商品">›</button>
-            }
           </div>
-        } @else if (store.featuredLoading()) { <p class="featured-empty">精選商品載入中…</p> }
-        @else if (store.featuredError()) { <p class="featured-empty">精選商品暫時無法載入，請稍後再試。</p> }
-        @else { <p class="featured-empty">本週暫無精選商品，歡迎逛逛其他商品。</p> }
+        } @else if (store.featuredLoading()) { <p class="featured-empty">商品載入中…</p> }
+        @else if (store.featuredError()) { <p class="featured-empty">商品暫時無法載入，請稍後再試。</p> }
+        @else { <p class="featured-empty">目前暫無{{ group.title }}，歡迎逛逛其他商品。</p> }
         <div class="featured-footer">
-          <a class="text-link" routerLink="/catalog" [queryParams]="{view:'new'}">查看本週新品 <span>→</span></a>
+          <a class="text-link" routerLink="/catalog" [queryParams]="{view:'new', group: group.slug}">查看{{ group.title }} <span>→</span></a>
         </div>
       </div>
     </section>
+    }
 
     <section class="store-location" aria-labelledby="store-location-title">
       <div class="container location-grid">
@@ -229,8 +225,8 @@ import { ProductCardComponent } from '../../shared/components/product-card.compo
     .featured-section { padding: 24px 0; }
     .featured-section > .container { width: calc(100% - 48px); }
     .featured-section .section-heading { margin: 0 0 8px 52px; }
-    .featured-carousel { position: relative; padding-inline: 50px; }
-    .featured-track { display: flex; gap: 16px; overflow-x: auto; scroll-snap-type: x mandatory; scroll-behavior: smooth; padding: 10px 2px 12px; scrollbar-width: none; }
+    .featured-carousel { position: relative; }
+    .featured-track { display: flex; gap: 16px; overflow-x: auto; scroll-behavior: auto; padding: 10px 2px 12px; scrollbar-width: none; }
     .featured-track::-webkit-scrollbar { display: none; }
     .featured-slide { flex: 0 0 clamp(190px, 16vw, 230px); scroll-snap-align: start; min-width: 0; transform: scale(.97); transition: transform .25s; }
     .featured-slide.is-current { transform: scale(1); }
@@ -259,7 +255,7 @@ import { ProductCardComponent } from '../../shared/components/product-card.compo
     .location-map__header small { color: #9abdb3; font-weight: 400; }
     .location-map iframe { display: block; width: 100%; height: 390px; border: 0; background: #e4ebe7; }
     @media (max-width: 800px) { .store-location { padding: 55px 0; } .location-grid { grid-template-columns: 1fr; gap: 30px; } .location-map iframe { height: 320px; } }
-    @media (max-width: 600px) { .featured-section { padding: 20px 0; } .featured-section > .container { width: calc(100% - 28px); } .featured-section .section-heading { margin-left: 36px; } .featured-carousel { padding-inline: 34px; } .featured-arrow { width: 30px; height: 30px; font-size: 20px; } .featured-slide { flex-basis: max(135px, calc((100% - 16px) / 2)); } }
+    @media (max-width: 600px) { .featured-section { padding: 20px 0; } .featured-section > .container { width: calc(100% - 28px); } .featured-section .section-heading { margin-left: 0; } .featured-slide { flex-basis: max(135px, calc((100% - 16px) / 2)); } }
     @media (prefers-reduced-motion: reduce) { .featured-track { scroll-behavior: auto; } .featured-slide { transition: none; } }
   `],
 })
@@ -269,34 +265,27 @@ export class HomePageComponent implements AfterViewInit {
   readonly categoryImages: Record<string, string> = { fish: '/images/categories/Index_1.png', equipment: '/images/categories/Index_2.png', food: '/images/categories/Index_3.png' };
   readonly slides = Array.from({ length: 5 }, (_, index) => `/images/lobby/Lobby_${index + 1}.jpg`);
   readonly activeSlide = signal(0);
-  readonly featuredIndex = signal(0);
-  private featuredTrack?: ElementRef<HTMLElement>;
-  private featuredObserver?: ResizeObserver;
-  @ViewChild('featuredTrack') set track(value: ElementRef<HTMLElement> | undefined) {
-    this.featuredObserver?.disconnect();
-    this.featuredTrack = value;
-    if (value) {
-      if (typeof ResizeObserver !== 'undefined') {
-        this.featuredObserver = new ResizeObserver(() => this.onFeaturedScroll());
-        this.featuredObserver.observe(value.nativeElement);
-      }
-      requestAnimationFrame(() => this.onFeaturedScroll());
-    }
-  }
-  readonly featuredCanPrevious = signal(false);
-  readonly featuredCanNext = signal(false);
+  readonly featuredGroups = computed(() => [
+    { slug: 'fish', title: '熱門觀賞魚' },
+    { slug: 'equipment', title: '熱門用具' },
+    { slug: 'food', title: '熱門飼料' },
+  ].map(group => ({ ...group, products: this.store.featuredProducts().filter(product => product.groupSlug === group.slug) })));
   private timer?: ReturnType<typeof setInterval>;
+  private featuredAnimation?: number;
+  private featuredLastFrame = 0;
+  private featuredPositions = new WeakMap<HTMLElement, number>();
   private readonly reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  private readonly host: ElementRef<HTMLElement> = inject(ElementRef);
 
   constructor() {
     this.resume();
     this.store.startFeatured();
-    effect(() => { this.store.featuredProducts(); requestAnimationFrame(() => this.onFeaturedScroll()); });
-    inject(DestroyRef).onDestroy(() => { this.pause(); this.featuredObserver?.disconnect(); this.store.stopFeatured(); });
+    inject(DestroyRef).onDestroy(() => { this.pause(); if (this.featuredAnimation !== undefined) cancelAnimationFrame(this.featuredAnimation); this.store.stopFeatured(); });
   }
   ngAfterViewInit(): void {
     window.scrollTo({ top: 0, behavior: 'instant' });
     this.arrivalNotice.nativeElement.showModal();
+    this.featuredAnimation = requestAnimationFrame(time => this.animateFeatured(time));
   }
   move(offset: number): void { this.activeSlide.update(index => (index + offset + this.slides.length) % this.slides.length); }
   pause(): void { clearInterval(this.timer); this.timer = undefined; }
@@ -304,24 +293,31 @@ export class HomePageComponent implements AfterViewInit {
   onFocusOut(event: FocusEvent): void {
     if (!(event.currentTarget as HTMLElement).contains(event.relatedTarget as Node | null)) this.resume();
   }
-  moveFeatured(offset: number): void {
-    const track = this.featuredTrack?.nativeElement;
-    const slide = track?.firstElementChild as HTMLElement | null;
-    if (!track || !slide) return;
-    const gap = parseFloat(getComputedStyle(track).columnGap) || 0;
-    track.scrollBy({ left: offset * (slide.offsetWidth + gap), behavior: this.reducedMotion.matches ? 'auto' : 'smooth' });
+  pauseFeatured(event: Event): void {
+    const track = event.currentTarget as HTMLElement;
+    if (event.type === 'mouseenter') track.dataset['hovered'] = 'true';
+    else track.dataset['focused'] = 'true';
   }
-  onFeaturedScroll(): void {
-    const track = this.featuredTrack?.nativeElement;
-    if (!track?.children.length) return;
-    this.featuredCanPrevious.set(track.scrollLeft > 1);
-    this.featuredCanNext.set(track.scrollLeft + track.clientWidth < track.scrollWidth - 1);
-    const center = track.getBoundingClientRect().left + track.clientWidth / 2;
-    let nearest = 0; let distance = Infinity;
-    Array.from(track.children).forEach((element, index) => {
-      const box = element.getBoundingClientRect(); const next = Math.abs(box.left + box.width / 2 - center);
-      if (next < distance) { distance = next; nearest = index; }
-    });
-    this.featuredIndex.set(nearest);
+  resumeFeatured(event: Event): void {
+    const track = event.currentTarget as HTMLElement;
+    if (event.type === 'mouseleave') delete track.dataset['hovered'];
+    else if (!track.contains((event as FocusEvent).relatedTarget as Node | null)) delete track.dataset['focused'];
+    this.featuredPositions.set(track, track.scrollLeft);
+  }
+  private animateFeatured(time: number): void {
+    const elapsed = this.featuredLastFrame ? Math.min(time - this.featuredLastFrame, 50) : 0;
+    this.featuredLastFrame = time;
+    if (!this.reducedMotion.matches) {
+      this.host.nativeElement.querySelectorAll<HTMLElement>('.featured-track').forEach(track => {
+        const max = track.scrollWidth - track.clientWidth;
+        if (max <= 1 || track.dataset['hovered'] || track.dataset['focused']) return;
+        const previous = this.featuredPositions.get(track) ?? track.scrollLeft;
+        const position = Math.abs(track.scrollLeft - previous) > 2 ? track.scrollLeft : previous;
+        const next = position >= max - 1 ? 0 : Math.min(max, position + elapsed * 0.04);
+        this.featuredPositions.set(track, next);
+        track.scrollLeft = next;
+      });
+    }
+    this.featuredAnimation = requestAnimationFrame(next => this.animateFeatured(next));
   }
 }

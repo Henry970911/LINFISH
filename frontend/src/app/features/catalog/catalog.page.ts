@@ -175,7 +175,7 @@ export class CatalogPageComponent {
   });
 
   readonly pageTitle = computed(() => {
-    if (this.newOnly()) return '本週新品';
+    if (this.newOnly()) return '熱門商品';
     const group = this.store
       .catalogFilterGroups()
       .find((item) => item.slug === this.selectedGroup());
@@ -187,7 +187,7 @@ export class CatalogPageComponent {
   });
 
   readonly pageDescription = computed(() => {
-    if (this.newOnly()) return '看看本週新到的魚隻與水族用品，為你的水族生活增添新發現。';
+    if (this.newOnly()) return '看看精選的魚隻、水族用品與飼料，找到適合你的商品。';
     const group = this.store
       .catalogFilterGroups()
       .find((item) => item.slug === this.selectedGroup());

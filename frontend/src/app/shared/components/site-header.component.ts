@@ -71,7 +71,7 @@ import { StoreService } from '../../core/services/store.service';
               </div>
             </div>
           </div>
-          <a routerLink="/catalog" [queryParams]="{ view: 'new' }" (click)="menuOpen.set(false)">本週新品 <em class="nav-new">NEW</em></a>
+          <a routerLink="/catalog" [queryParams]="{ view: 'new' }" (click)="menuOpen.set(false)">熱門商品 <em class="nav-new">NEW</em></a>
           <a routerLink="/catalog" (click)="menuOpen.set(false)">全部商品</a>
           @for (group of store.catalogFilterGroups(); track group.slug) {
             <div class="nav-category" (mouseenter)="openForPointer(group.slug)" (mouseleave)="onCategoryLeave($event)" (focusin)="openForKeyboard(group.slug)" (focusout)="onCategoryBlur($event)" (keydown.escape)="openCategory.set(null)">

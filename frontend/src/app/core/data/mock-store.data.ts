@@ -112,7 +112,7 @@ export const PRODUCTS: Product[] = [
     groupSlug: 'fish',
     subcategorySlug: 'livebearers',
     price: 180,
-    badge: '本週新品',
+    badge: '熱門商品',
     emoji: '🐠',
     gradient: 'linear-gradient(145deg,#fff1bc,#f7c84c)',
     description: '明亮金黃色澤與優雅琴尾，活潑且容易飼養。',

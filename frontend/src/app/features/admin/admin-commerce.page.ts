@@ -230,7 +230,7 @@ interface PendingImage {
               {{ p.status === 'ACTIVE' ? '下架' : '上架' }}</button>
 
               <button type="button" [disabled]="busy()" (click)="deleteProduct(p)">刪除</button>
-              <button type="button" class="weekly-switch" [class.is-enabled]="p.isWeeklyFeatured" role="switch" [attr.aria-checked]="!!p.isWeeklyFeatured" [attr.aria-label]="p.productName + '本週新品'" [disabled]="busy()" (click)="toggleWeeklyFeatured(p)"><span class="weekly-current" aria-hidden="true">{{ p.isWeeklyFeatured ? '啟用' : '不啟用' }}</span><span class="weekly-next" aria-hidden="true">{{ p.isWeeklyFeatured ? '不啟用' : '啟用' }}</span><i aria-hidden="true"></i></button>
+              <button type="button" class="weekly-switch" [class.is-enabled]="p.isWeeklyFeatured" role="switch" [attr.aria-checked]="!!p.isWeeklyFeatured" [attr.aria-label]="p.productName + '熱門商品'" [disabled]="busy()" (click)="toggleWeeklyFeatured(p)"><span class="weekly-current" aria-hidden="true">{{ p.isWeeklyFeatured ? '啟用' : '不啟用' }}</span><span class="weekly-next" aria-hidden="true">{{ p.isWeeklyFeatured ? '不啟用' : '啟用' }}</span><i aria-hidden="true"></i></button>
           </div>
         } @empty {
           <p>沒有符合條件的商品。</p>
@@ -320,8 +320,8 @@ interface PendingImage {
                 <option value="INACTIVE">下架商品</option>
               </select>
             </label>
-            <div class="weekly-form-control"><b>本週新品</b>
-              <span><button type="button" class="weekly-switch" [class.is-enabled]="form.isWeeklyFeatured" role="switch" [attr.aria-checked]="form.isWeeklyFeatured" aria-label="本週新品" (click)="form.isWeeklyFeatured = !form.isWeeklyFeatured"><span class="weekly-current" aria-hidden="true">{{ form.isWeeklyFeatured ? '啟用' : '不啟用' }}</span><span class="weekly-next" aria-hidden="true">{{ form.isWeeklyFeatured ? '不啟用' : '啟用' }}</span><i aria-hidden="true"></i></button></span>
+            <div class="weekly-form-control"><b>熱門商品</b>
+              <span><button type="button" class="weekly-switch" [class.is-enabled]="form.isWeeklyFeatured" role="switch" [attr.aria-checked]="form.isWeeklyFeatured" aria-label="熱門商品" (click)="form.isWeeklyFeatured = !form.isWeeklyFeatured"><span class="weekly-current" aria-hidden="true">{{ form.isWeeklyFeatured ? '啟用' : '不啟用' }}</span><span class="weekly-next" aria-hidden="true">{{ form.isWeeklyFeatured ? '不啟用' : '啟用' }}</span><i aria-hidden="true"></i></button></span>
             </div>
 
           @if (editingId) {
