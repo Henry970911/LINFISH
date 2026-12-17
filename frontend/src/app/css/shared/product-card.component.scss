@@ -4,6 +4,18 @@
   object-fit: cover;
 }
 .product-card__image-link { position: absolute; inset: 0; display: grid; place-items: center; }
+.sale-badge {
+  position: absolute; top: 12px; left: 12px; z-index: 2;
+  display: inline-flex; align-items: center; gap: 4px; padding: 6px 9px;
+  border-radius: 7px; background: #f26750; color: #fff;
+  box-shadow: 0 3px 10px #b83f3155; font-size: 11px; font-weight: 900;
+  letter-spacing: .08em; line-height: 1; pointer-events: none;
+  animation: sale-bounce 1.6s ease-in-out infinite;
+}
+.sale-badge span { color: #fff0aa; animation: sale-sparkle 2.4s ease-in-out infinite; }
+@keyframes sale-bounce { 0%, 75%, 100% { transform: translateY(0) rotate(0); } 82% { transform: translateY(-3px) rotate(-3deg); } 90% { transform: translateY(0) rotate(2deg); } 96% { transform: translateY(-1px) rotate(-1deg); } }
+@keyframes sale-sparkle { 0%, 100% { transform: scale(1) rotate(0); } 50% { transform: scale(1.25) rotate(18deg); } }
+@media (prefers-reduced-motion: reduce) { .sale-badge, .sale-badge span { animation: none; } }
 .favorite.is-favorite { color: #d9474b; background: #fff; }
 .favorite:disabled { opacity: .6; cursor: wait; }
 .favorite-error { position: relative; margin: 8px 0 38px; color: #ad3838; font-size: 12px; line-height: 1.4; }

@@ -35,6 +35,7 @@ interface Product {
   variationMode: string;
   usesSharedInventory: boolean;
   isWeeklyFeatured?: boolean;
+  isSaleFeatured?: boolean;
 }
 interface Sku {
   id: number;
@@ -230,7 +231,8 @@ interface PendingImage {
               {{ p.status === 'ACTIVE' ? '下架' : '上架' }}</button>
 
               <button type="button" [disabled]="busy()" (click)="deleteProduct(p)">刪除</button>
-              <button type="button" class="weekly-switch" [class.is-enabled]="p.isWeeklyFeatured" role="switch" [attr.aria-checked]="!!p.isWeeklyFeatured" [attr.aria-label]="p.productName + '熱門商品'" [disabled]="busy()" (click)="toggleWeeklyFeatured(p)"><span class="weekly-current" aria-hidden="true">{{ p.isWeeklyFeatured ? '啟用' : '不啟用' }}</span><span class="weekly-next" aria-hidden="true">{{ p.isWeeklyFeatured ? '不啟用' : '啟用' }}</span><i aria-hidden="true"></i></button>
+              <span class="listing-feature-switch"><span>特價專區</span><button type="button" class="weekly-switch" [class.is-enabled]="p.isSaleFeatured" role="switch" [attr.aria-checked]="!!p.isSaleFeatured" [attr.aria-label]="p.productName + '特價專區'" [disabled]="busy()" (click)="toggleSaleFeatured(p)"><span class="weekly-current" aria-hidden="true">{{ p.isSaleFeatured ? '啟用' : '不啟用' }}</span><span class="weekly-next" aria-hidden="true">{{ p.isSaleFeatured ? '不啟用' : '啟用' }}</span><i aria-hidden="true"></i></button></span>
+              <span class="listing-feature-switch"><span>首頁跑馬燈</span><button type="button" class="weekly-switch" [class.is-enabled]="p.isWeeklyFeatured" role="switch" [attr.aria-checked]="!!p.isWeeklyFeatured" [attr.aria-label]="p.productName + '首頁跑馬燈'" [disabled]="busy()" (click)="toggleWeeklyFeatured(p)"><span class="weekly-current" aria-hidden="true">{{ p.isWeeklyFeatured ? '啟用' : '不啟用' }}</span><span class="weekly-next" aria-hidden="true">{{ p.isWeeklyFeatured ? '不啟用' : '啟用' }}</span><i aria-hidden="true"></i></button></span>
           </div>
         } @empty {
           <p>沒有符合條件的商品。</p>
@@ -320,8 +322,11 @@ interface PendingImage {
                 <option value="INACTIVE">下架商品</option>
               </select>
             </label>
-            <div class="weekly-form-control"><b>熱門商品</b>
-              <span><button type="button" class="weekly-switch" [class.is-enabled]="form.isWeeklyFeatured" role="switch" [attr.aria-checked]="form.isWeeklyFeatured" aria-label="熱門商品" (click)="form.isWeeklyFeatured = !form.isWeeklyFeatured"><span class="weekly-current" aria-hidden="true">{{ form.isWeeklyFeatured ? '啟用' : '不啟用' }}</span><span class="weekly-next" aria-hidden="true">{{ form.isWeeklyFeatured ? '不啟用' : '啟用' }}</span><i aria-hidden="true"></i></button></span>
+            <div class="weekly-form-control"><b>特價專區</b>
+              <span><button type="button" class="weekly-switch" [class.is-enabled]="form.isSaleFeatured" role="switch" [attr.aria-checked]="form.isSaleFeatured" aria-label="特價專區" (click)="form.isSaleFeatured = !form.isSaleFeatured"><span class="weekly-current" aria-hidden="true">{{ form.isSaleFeatured ? '啟用' : '不啟用' }}</span><span class="weekly-next" aria-hidden="true">{{ form.isSaleFeatured ? '不啟用' : '啟用' }}</span><i aria-hidden="true"></i></button></span>
+            </div>
+            <div class="weekly-form-control"><b>首頁跑馬燈</b>
+              <span><button type="button" class="weekly-switch" [class.is-enabled]="form.isWeeklyFeatured" role="switch" [attr.aria-checked]="form.isWeeklyFeatured" aria-label="首頁跑馬燈" (click)="form.isWeeklyFeatured = !form.isWeeklyFeatured"><span class="weekly-current" aria-hidden="true">{{ form.isWeeklyFeatured ? '啟用' : '不啟用' }}</span><span class="weekly-next" aria-hidden="true">{{ form.isWeeklyFeatured ? '不啟用' : '啟用' }}</span><i aria-hidden="true"></i></button></span>
             </div>
 
           @if (editingId) {
@@ -572,6 +577,7 @@ export class AdminCommercePageComponent implements OnDestroy {
     variationName: '',
     variationMode: 'SINGLE',
     isWeeklyFeatured: false,
+    isSaleFeatured: false,
   };
   batchInput = '';
   batchRows: BatchRow[] = [];
@@ -726,6 +732,7 @@ export class AdminCommercePageComponent implements OnDestroy {
       variationName: p.variationName ?? '',
       variationMode: p.variationMode,
       isWeeklyFeatured: p.isWeeklyFeatured ?? false,
+      isSaleFeatured: p.isSaleFeatured ?? false,
     };
     void this.selectProduct(p);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -748,6 +755,7 @@ export class AdminCommercePageComponent implements OnDestroy {
       variationName: '',
       variationMode: 'SINGLE',
       isWeeklyFeatured: false,
+      isSaleFeatured: false,
     };
   }
   statusName(status: string) {
@@ -762,6 +770,15 @@ export class AdminCommercePageComponent implements OnDestroy {
     try {
       await firstValueFrom(this.http.patch(`${this.base}/products/${product.id}/weekly-featured`, { isWeeklyFeatured: !product.isWeeklyFeatured }));
       this.products.update(items => items.map(item => item.id === product.id ? { ...item, isWeeklyFeatured: !product.isWeeklyFeatured } : item));
+    } catch (e) { this.fail(e); }
+    finally { this.busy.set(false); }
+  }
+  async toggleSaleFeatured(product: Product) {
+    this.message.set('');
+    this.busy.set(true);
+    try {
+      await firstValueFrom(this.http.patch(`${this.base}/products/${product.id}/sale-featured`, { isSaleFeatured: !product.isSaleFeatured }));
+      this.products.update(items => items.map(item => item.id === product.id ? { ...item, isSaleFeatured: !product.isSaleFeatured } : item));
     } catch (e) { this.fail(e); }
     finally { this.busy.set(false); }
   }
@@ -910,6 +927,7 @@ export class AdminCommercePageComponent implements OnDestroy {
             description: this.form.description,
             videoUrl: this.form.videoUrl,
             isWeeklyFeatured: this.form.isWeeklyFeatured,
+            isSaleFeatured: this.form.isSaleFeatured,
             total: this.inventoryTotal,
             stocks: this.inventoryRows,
           }),

@@ -1,21 +1,40 @@
 .listing-row {
-  grid-template-columns: 54px minmax(150px, 1fr) minmax(200px, 230px) 72px auto auto auto auto;
+  grid-template-columns: 54px minmax(150px, 1fr) minmax(150px, 200px) 72px auto auto auto auto auto;
   gap: 18px;
 }
 
 .listing-price { text-align: left; }
-.listing-row button.weekly-switch, .weekly-form-control button.weekly-switch { display: inline-flex; align-items: center; justify-content: space-between; gap: 5px; min-width: 66px; padding: 3px 5px 3px 9px; border: 0; border-radius: 999px; background: #bd4747; color: white; font-size: 11px; }
-.listing-row button.weekly-switch.is-enabled, .weekly-form-control button.weekly-switch.is-enabled { background: #34844e; }
-.weekly-switch .weekly-next { display: none; }
-@media (hover: hover) {
-  .listing-row button.weekly-switch:not(:disabled):hover, .weekly-form-control button.weekly-switch:not(:disabled):hover { background: #34844e; }
-  .listing-row button.weekly-switch.is-enabled:not(:disabled):hover, .weekly-form-control button.weekly-switch.is-enabled:not(:disabled):hover { background: #bd4747; }
-  .weekly-switch:not(:disabled):hover .weekly-current { display: none; }
-  .weekly-switch:not(:disabled):hover .weekly-next { display: inline; }
+.listing-row button.weekly-switch, .weekly-form-control button.weekly-switch {
+  position: relative; display: inline-flex; align-items: center; justify-content: flex-end;
+  width: 78px; min-width: 78px; height: 29px; padding: 0 8px 0 25px;
+  border: 0; border-radius: 999px; background: #bd4747; color: white;
+  font-size: 11px; font-weight: 700; line-height: 1; cursor: pointer;
+  box-shadow: inset 0 1px 2px #0002;
+  transition: background-color 220ms ease, box-shadow 220ms ease, transform 160ms ease;
 }
-.weekly-switch i { display: block; width: 15px; height: 15px; border-radius: 50%; background: white; }
+.listing-row button.weekly-switch.is-enabled, .weekly-form-control button.weekly-switch.is-enabled {
+  justify-content: flex-start; padding: 0 25px 0 10px; background: #34844e;
+}
+.weekly-switch .weekly-next { display: none; }
+.weekly-switch i {
+  position: absolute; left: 4px; top: 4px; display: block; width: 21px; height: 21px;
+  border-radius: 50%; background: white; box-shadow: 0 2px 5px #0003;
+  transition: transform 260ms cubic-bezier(.2, 1.35, .4, 1), box-shadow 180ms ease;
+}
+.weekly-switch.is-enabled i { transform: translateX(49px); }
+@media (hover: hover) {
+  .listing-row button.weekly-switch:hover, .weekly-form-control button.weekly-switch:hover {
+    background: #bd4747; filter: brightness(1.08); box-shadow: 0 3px 9px #173d2d33, inset 0 1px 2px #0002; transform: translateY(-1px);
+  }
+  .listing-row button.weekly-switch.is-enabled:hover, .weekly-form-control button.weekly-switch.is-enabled:hover { background: #34844e; }
+}
+.weekly-switch:not(:disabled):active { transform: scale(.96); }
+.weekly-switch:focus-visible { outline: 3px solid #75c99d; outline-offset: 3px; }
+.weekly-switch:disabled { cursor: wait; opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .weekly-switch, .weekly-switch i { transition: none !important; } }
 .weekly-form-control > span { display: flex; align-items: center; gap: 8px; font-weight: normal; line-height: 1.5; }
 .weekly-form-control { display: grid; align-content: start; gap: 7px; font-size: 11px; }
+.listing-feature-switch { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; font-size: 11px; }
 
 .listing-image {
   width: 54px;

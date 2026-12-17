@@ -16,7 +16,7 @@ export class StoreService {
   private loadGeneration = 0;
   private detailGeneration = 0;
   private cartGeneration = 0;
-  private query: { group?: string; category?: string; q?: string; featuredOnly?: string } = {};
+  private query: { group?: string; category?: string; q?: string; featuredOnly?: string; saleOnly?: string } = {};
   private featuredGeneration = 0;
   private featuredActive = false;
   private readonly pageSize = 8;
@@ -64,10 +64,10 @@ export class StoreService {
     try { this.counts.set(await firstValueFrom(this.http.get<{group:string;category:string;count:number}[]>(`${environment.apiBaseUrl}/catalog/counts`))); } catch { /* Keep the last known counts. */ }
   }
 
-  setCatalogFilter(group: string | null, subcategory: string, q: string, featuredOnly = false): void {
+  setCatalogFilter(group: string | null, subcategory: string, q: string, view: 'sale' | 'featured' | null = null): void {
     const code = group ? this.groupCodes[group] : undefined;
     const index = CATALOG_FILTER_GROUPS.find(x => x.slug === group)?.options.findIndex(x => x.slug === subcategory) ?? -1;
-    this.query = { group: code, category: code && index >= 0 ? code + String(index).padStart(4,'0') : undefined, q: q.trim() || undefined, featuredOnly: featuredOnly ? 'true' : undefined };
+    this.query = { group: code, category: code && index >= 0 ? code + String(index).padStart(4,'0') : undefined, q: q.trim() || undefined, featuredOnly: view === 'featured' ? 'true' : undefined, saleOnly: view === 'sale' ? 'true' : undefined };
     this.catalogPage.set(1);
     void this.loadCatalog();
   }
@@ -120,9 +120,9 @@ export class StoreService {
   private async fetchProducts(params: Record<string, string | number | undefined>): Promise<Product[]> {
     const query: Record<string,string> = {};
     for(const [key,value] of Object.entries(params)) if(value !== undefined) query[key] = String(value);
-    const items = await firstValueFrom(this.http.get<Array<{ id:number;productName:string;description:string;proNo:string;categoryNo:string;image:string|null;images:string[];videoUrl:string|null;variationName:string|null;totalStock:number;inventoryUnit:string;isWeeklyFeatured:boolean;skus:NonNullable<Product['skus']> }>>(`${environment.apiBaseUrl}/catalog/products`, {params:query}));
+    const items = await firstValueFrom(this.http.get<Array<{ id:number;productName:string;description:string;proNo:string;categoryNo:string;image:string|null;images:string[];videoUrl:string|null;variationName:string|null;totalStock:number;inventoryUnit:string;isWeeklyFeatured:boolean;isSaleFeatured:boolean;skus:NonNullable<Product['skus']> }>>(`${environment.apiBaseUrl}/catalog/products`, {params:query}));
     const groupMap: Record<string,string> = {FISI:'fish',AQUI:'equipment',FEEI:'food'};
-    return items.map(p => { const group=groupMap[p.proNo] ?? ''; const option=CATALOG_FILTER_GROUPS.find(g=>g.slug===group)?.options[Number(p.categoryNo.slice(4))]; const prices=p.skus.flatMap(s=>s.price===null?[]:[s.price]); return {id:p.id,slug:String(p.id),name:p.productName,categorySlug:group,groupSlug:group,subcategorySlug:option?.slug ?? p.categoryNo,price:prices.length?Math.min(...prices):0,emoji:'🐠',gradient:'#edf5f1',description:p.description,careLevel:'入門',size:'',temperature:'',stock:p.totalStock,inventoryUnit:p.inventoryUnit,image:p.image,images:p.images,videoUrl:p.videoUrl,variationName:p.variationName,featured:p.isWeeklyFeatured,isNew:p.isWeeklyFeatured,skus:p.skus} satisfies Product; });
+    return items.map(p => { const group=groupMap[p.proNo] ?? ''; const option=CATALOG_FILTER_GROUPS.find(g=>g.slug===group)?.options[Number(p.categoryNo.slice(4))]; const prices=p.skus.flatMap(s=>s.price===null?[]:[s.price]); return {id:p.id,slug:String(p.id),name:p.productName,categorySlug:group,groupSlug:group,subcategorySlug:option?.slug ?? p.categoryNo,price:prices.length?Math.min(...prices):0,emoji:'🐠',gradient:'#edf5f1',description:p.description,careLevel:'入門',size:'',temperature:'',stock:p.totalStock,inventoryUnit:p.inventoryUnit,image:p.image,images:p.images,videoUrl:p.videoUrl,variationName:p.variationName,featured:p.isWeeklyFeatured,isNew:p.isWeeklyFeatured,isSaleFeatured:p.isSaleFeatured,skus:p.skus} satisfies Product; });
   }
 
   startFeatured(): void { this.featuredActive = true; void this.loadFeatured(); }

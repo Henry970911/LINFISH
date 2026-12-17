@@ -11,7 +11,7 @@ namespace LinfishAppcation.Controllers;
 public sealed class CatalogController(AppDbContext db, ProductImageService images) : ControllerBase
 {
     [HttpGet("products")]
-    public async Task<IActionResult> Products([FromQuery] string? group, [FromQuery] string? category, [FromQuery] string? q, [FromQuery] int? limit, [FromQuery] int offset, [FromQuery] long? productId, [FromQuery] bool featuredOnly, [FromQuery] string? sort, CancellationToken ct)
+    public async Task<IActionResult> Products([FromQuery] string? group, [FromQuery] string? category, [FromQuery] string? q, [FromQuery] int? limit, [FromQuery] int offset, [FromQuery] long? productId, [FromQuery] bool featuredOnly, [FromQuery] bool saleOnly, [FromQuery] string? sort, CancellationToken ct)
     {
         Response.Headers.CacheControl = "private, no-store";
         if ((group?.Length ?? 0) > 32 || (category?.Length ?? 0) > 32 || (q?.Length ?? 0) > 120 ||
@@ -30,7 +30,7 @@ public sealed class CatalogController(AppDbContext db, ProductImageService image
                    (select object_key from cmepms.product_image i where i.product_id=p.id order by i.is_main desc,i.sort_order,i.id limit 1),
                    p.video_url,p.variation_name,case when @member then s.original_price else null end,s.image_key,
                    array(select i.object_key from cmepms.product_image i where i.product_id=p.id order by i.is_main desc,i.sort_order,i.id),
-                   (select coalesce(sum(pi.stock_qty),0) from cmepms.product_inventory pi where pi.product_id=p.id and exists(select 1 from cmepms.product_sku ps where ps.inventory_id=pi.id and not ps.is_deleted)),s.inventory_id,s.units_per_sale,inv.attributes::text,p.inventory_unit,p.is_weekly_featured
+                   (select coalesce(sum(pi.stock_qty),0) from cmepms.product_inventory pi where pi.product_id=p.id and exists(select 1 from cmepms.product_sku ps where ps.inventory_id=pi.id and not ps.is_deleted)),s.inventory_id,s.units_per_sale,inv.attributes::text,p.inventory_unit,p.is_weekly_featured,p.is_sale_featured
               from cmepms.product p join cmepms.product_category c on c.id=p.category_id              left join cmepms.product_sku s on s.product_id=p.id and s.is_active and not s.is_deleted
               left join cmepms.product_inventory inv on inv.id=s.inventory_id
              where p.id in (
@@ -41,6 +41,7 @@ public sealed class CatalogController(AppDbContext db, ProductImageService image
                   and (@q is null or position(lower(@q) in lower(p2.product_name || ' ' || coalesce(p2.description,''))) > 0)
                   and (@productId is null or p2.id=@productId)
                   and (not @featuredOnly or p2.is_weekly_featured)
+                  and (not @saleOnly or p2.is_sale_featured)
                 order by
                   case when @sort = 'price_asc' then (select min(s2.price) from cmepms.product_sku s2 where s2.product_id=p2.id and s2.is_active and not s2.is_deleted) end asc nulls last,
                   case when @sort = 'price_desc' then (select max(s2.price) from cmepms.product_sku s2 where s2.product_id=p2.id and s2.is_active and not s2.is_deleted) end desc nulls last,
@@ -59,6 +60,7 @@ public sealed class CatalogController(AppDbContext db, ProductImageService image
         cmd.Parameters.AddWithValue("limit", limit ?? 25);
         cmd.Parameters.AddWithValue("offset", offset);
         cmd.Parameters.AddWithValue("featuredOnly", featuredOnly);
+        cmd.Parameters.AddWithValue("saleOnly", saleOnly);
         cmd.Parameters.AddWithValue("sort", sort ?? "newest");
 
         await using var r = await cmd.ExecuteReaderAsync(ct);
@@ -72,7 +74,7 @@ public sealed class CatalogController(AppDbContext db, ProductImageService image
             if (!products.TryGetValue(id, out var product))
             {
 
-                product = new CatalogProduct(id, r.GetString(1), r.GetString(2), r.IsDBNull(3) ? "" : r.GetString(3), r.GetString(4), r.GetString(5), r.GetString(6), r.IsDBNull(12) ? null : images.ResolveUrl(r.GetString(12)), r.IsDBNull(13) ? null : r.GetString(13), r.IsDBNull(14) ? null : r.GetString(14), r.GetFieldValue<string[]>(17).Select(images.ResolveUrl).Where(x => x is not null).Select(x => x!).ToList(), r.GetInt64(18), r.GetString(22), r.GetBoolean(23), []);
+                product = new CatalogProduct(id, r.GetString(1), r.GetString(2), r.IsDBNull(3) ? "" : r.GetString(3), r.GetString(4), r.GetString(5), r.GetString(6), r.IsDBNull(12) ? null : images.ResolveUrl(r.GetString(12)), r.IsDBNull(13) ? null : r.GetString(13), r.IsDBNull(14) ? null : r.GetString(14), r.GetFieldValue<string[]>(17).Select(images.ResolveUrl).Where(x => x is not null).Select(x => x!).ToList(), r.GetInt64(18), r.GetString(22), r.GetBoolean(23), r.GetBoolean(24), []);
 
                 products.Add(id, product);
             }
@@ -83,7 +85,7 @@ public sealed class CatalogController(AppDbContext db, ProductImageService image
         return Ok(products.Values);
     }
     [HttpGet("products/count")]
-    public async Task<IActionResult> ProductCount([FromQuery] string? group, [FromQuery] string? category, [FromQuery] string? q, [FromQuery] bool featuredOnly, CancellationToken ct)
+    public async Task<IActionResult> ProductCount([FromQuery] string? group, [FromQuery] string? category, [FromQuery] string? q, [FromQuery] bool featuredOnly, [FromQuery] bool saleOnly, CancellationToken ct)
     {
         Response.Headers.CacheControl = "private, no-store";
         if ((group?.Length ?? 0) > 32 || (category?.Length ?? 0) > 32 || (q?.Length ?? 0) > 120)
@@ -97,11 +99,13 @@ public sealed class CatalogController(AppDbContext db, ProductImageService image
               and (@category is null or c.category_no=@category)
               and (@q is null or position(lower(@q) in lower(p.product_name || ' ' || coalesce(p.description,''))) > 0)
               and (not @featuredOnly or p.is_weekly_featured)
+              and (not @saleOnly or p.is_sale_featured)
             """, connection);
         cmd.Parameters.Add("group", NpgsqlTypes.NpgsqlDbType.Text).Value = (object?)group ?? DBNull.Value;
         cmd.Parameters.Add("category", NpgsqlTypes.NpgsqlDbType.Text).Value = (object?)category ?? DBNull.Value;
         cmd.Parameters.Add("q", NpgsqlTypes.NpgsqlDbType.Text).Value = string.IsNullOrWhiteSpace(q) ? DBNull.Value : q.Trim();
         cmd.Parameters.AddWithValue("featuredOnly", featuredOnly);
+        cmd.Parameters.AddWithValue("saleOnly", saleOnly);
         return Ok(new { count = (long)(await cmd.ExecuteScalarAsync(ct))! });
     }
     [HttpGet("counts")]
@@ -116,6 +120,6 @@ public sealed class CatalogController(AppDbContext db, ProductImageService image
         while (await reader.ReadAsync(ct)) counts.Add(new { group = reader.GetString(0), category = reader.GetString(1), count = reader.GetInt64(2) });
         return Ok(counts);
     }
-    public sealed record CatalogProduct(long Id, string ProductNo, string ProductName, string Description, string ProNo, string CategoryNo, string CategoryName, string? Image, string? VideoUrl, string? VariationName, List<string> Images, long TotalStock, string InventoryUnit, bool IsWeeklyFeatured, List<CatalogSku> Skus);
+    public sealed record CatalogProduct(long Id, string ProductNo, string ProductName, string Description, string ProNo, string CategoryNo, string CategoryName, string? Image, string? VideoUrl, string? VariationName, List<string> Images, long TotalStock, string InventoryUnit, bool IsWeeklyFeatured, bool IsSaleFeatured, List<CatalogSku> Skus);
     public sealed record CatalogSku(long Id, string SkuNo, string SkuName, decimal? Price, int StockQty, decimal? OriginalPrice, string? ImageKey, int UnitsPerSale, Dictionary<string, JsonElement> Attributes);
 }

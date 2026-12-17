@@ -119,16 +119,23 @@ import { ProductCardComponent } from '../../shared/components/product-card.compo
         @if (group.products.length) {
           <div class="featured-carousel" [attr.aria-label]="group.title">
             <div class="featured-track" (mouseenter)="pauseFeatured($event)" (mouseleave)="resumeFeatured($event)" (focusin)="pauseFeatured($event)" (focusout)="resumeFeatured($event)" (pointerdown)="startFeaturedDrag($event)" (pointermove)="moveFeaturedDrag($event)" (pointerup)="endFeaturedDrag($event)" (pointercancel)="endFeaturedDrag($event)" (dragstart)="$event.preventDefault()">
-              @for (product of group.products; track product.id) {
-                <div class="featured-slide"><app-product-card [product]="product" /></div>
-              }
+              <div class="featured-items">
+                @for (product of group.products; track product.id) {
+                  <div class="featured-slide"><app-product-card [product]="product" /></div>
+                }
+              </div>
+              <div class="featured-items featured-items--copy" aria-hidden="true">
+                @for (product of group.products; track product.id) {
+                  <div class="featured-slide"><app-product-card [product]="product" /></div>
+                }
+              </div>
             </div>
           </div>
         } @else if (store.featuredLoading()) { <p class="featured-empty">商品載入中…</p> }
         @else if (store.featuredError()) { <p class="featured-empty">商品暫時無法載入，請稍後再試。</p> }
         @else { <p class="featured-empty">目前暫無{{ group.title }}，歡迎逛逛其他商品。</p> }
         <div class="featured-footer">
-          <a class="text-link" routerLink="/catalog" [queryParams]="{view:'new', group: group.slug}">查看{{ group.title }} <span>→</span></a>
+          <a class="text-link" routerLink="/catalog" [queryParams]="{view:'featured', group: group.slug}">查看{{ group.title }} <span>→</span></a>
         </div>
       </div>
     </section>
@@ -226,7 +233,10 @@ import { ProductCardComponent } from '../../shared/components/product-card.compo
     .featured-section > .container { width: calc(100% - 48px); }
     .featured-section .section-heading { margin: 0 0 8px 52px; }
     .featured-carousel { position: relative; }
-    .featured-track { display: flex; gap: 16px; overflow-x: auto; scroll-behavior: auto; padding: 10px 2px 12px; scrollbar-width: none; }
+    .featured-track { display: flex; overflow-x: auto; scroll-behavior: auto; padding: 10px 2px 12px; scrollbar-width: none; }
+    .featured-items { flex: 0 0 auto; display: flex; gap: 16px; padding-right: 16px; }
+    .featured-items--copy { display: none; }
+    .featured-track.is-looping .featured-items--copy { display: flex; }
     .featured-track::-webkit-scrollbar { display: none; }
     .featured-track { cursor: grab; }
     .featured-track.is-dragging { cursor: grabbing; user-select: none; }
@@ -257,7 +267,7 @@ import { ProductCardComponent } from '../../shared/components/product-card.compo
     .location-map__header small { color: #9abdb3; font-weight: 400; }
     .location-map iframe { display: block; width: 100%; height: 390px; border: 0; background: #e4ebe7; }
     @media (max-width: 800px) { .store-location { padding: 55px 0; } .location-grid { grid-template-columns: 1fr; gap: 30px; } .location-map iframe { height: 320px; } }
-    @media (max-width: 600px) { .featured-section { padding: 20px 0; } .featured-section > .container { width: calc(100% - 28px); } .featured-section .section-heading { margin-left: 0; } .featured-slide { flex-basis: max(135px, calc((100% - 16px) / 2)); } }
+    @media (max-width: 600px) { .featured-section { padding: 20px 0; } .featured-section > .container { width: calc(100% - 28px); } .featured-section .section-heading { margin-left: 0; } .featured-slide { flex-basis: max(135px, calc((100vw - 44px) / 2)); } }
     @media (prefers-reduced-motion: reduce) { .featured-track { scroll-behavior: auto; } .featured-slide { transition: none; } }
   `],
 })
@@ -304,7 +314,7 @@ export class HomePageComponent implements AfterViewInit {
   pauseFeatured(event: Event): void {
     const track = event.currentTarget as HTMLElement;
     if (event.type === 'mouseenter') track.dataset['hovered'] = 'true';
-    else track.dataset['focused'] = 'true';
+    else if ((event.target as HTMLElement).matches(':focus-visible')) track.dataset['focused'] = 'true';
   }
   resumeFeatured(event: Event): void {
     const track = event.currentTarget as HTMLElement;
@@ -329,7 +339,9 @@ export class HomePageComponent implements AfterViewInit {
     if (!drag.moved) drag.track.setPointerCapture(event.pointerId);
     drag.moved = true;
     drag.track.classList.add('is-dragging');
-    drag.track.scrollLeft = drag.startScroll - distance;
+    const width = (drag.track.firstElementChild as HTMLElement | null)?.offsetWidth ?? 0;
+    const target = drag.startScroll - distance;
+    drag.track.scrollLeft = width > 0 && drag.track.classList.contains('is-looping') ? ((target % width) + width) % width : target;
     this.featuredPositions.set(drag.track, drag.track.scrollLeft);
     event.preventDefault();
   }
@@ -348,17 +360,24 @@ export class HomePageComponent implements AfterViewInit {
   private animateFeatured(time: number): void {
     const elapsed = this.featuredLastFrame ? Math.min(time - this.featuredLastFrame, 50) : 0;
     this.featuredLastFrame = time;
-    if (!this.reducedMotion.matches) {
-      this.host.nativeElement.querySelectorAll<HTMLElement>('.featured-track').forEach(track => {
-        const max = track.scrollWidth - track.clientWidth;
-        if (max <= 1 || track.dataset['hovered'] || track.dataset['focused'] || this.featuredDrag?.track === track) return;
+    this.host.nativeElement.querySelectorAll<HTMLElement>('.featured-track').forEach(track => {
+        const items = track.firstElementChild as HTMLElement | null;
+        const copy = track.querySelector<HTMLElement>('.featured-items--copy');
+        if (!items || !copy) return;
+        const width = items.offsetWidth;
+        const looping = width > track.clientWidth + 1;
+        track.classList.toggle('is-looping', looping);
+        if (!copy.dataset['initialized']) {
+          copy.querySelectorAll<HTMLElement>('a, button, input, select, textarea, [tabindex]').forEach(element => element.tabIndex = -1);
+          copy.dataset['initialized'] = 'true';
+        }
+        if (!looping || this.reducedMotion.matches || track.dataset['hovered'] || track.dataset['focused'] || this.featuredDrag?.track === track) return;
         const previous = this.featuredPositions.get(track) ?? track.scrollLeft;
         const position = Math.abs(track.scrollLeft - previous) > 2 ? track.scrollLeft : previous;
-        const next = position >= max - 1 ? 0 : Math.min(max, position + elapsed * 0.04);
+        const next = (position + elapsed * 0.04) % width;
         this.featuredPositions.set(track, next);
         track.scrollLeft = next;
       });
-    }
     this.featuredAnimation = requestAnimationFrame(next => this.animateFeatured(next));
   }
 }

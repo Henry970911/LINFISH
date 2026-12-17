@@ -9,7 +9,7 @@ import { ProductCardComponent } from '../../shared/components/product-card.compo
   standalone: true,
   imports: [ProductCardComponent, RouterLink],
   template: `
-    <section class="page-hero page-hero--catalog" [class.page-hero--new]="newOnly()">
+    <section class="page-hero page-hero--catalog" [class.page-hero--new]="newOnly() || featuredOnly()">
       <div class="container">
         <div>
           <span class="eyebrow">ONLINE SHOP</span>
@@ -24,12 +24,21 @@ import { ProductCardComponent } from '../../shared/components/product-card.compo
         <nav class="catalog-filter-panel" aria-label="商品分類">
           <button
             class="all-products-filter"
-            [class.active]="selectedGroup() === null"
+            [class.active]="selectedGroup() === null && !newOnly() && !featuredOnly()"
             type="button"
             (click)="selectAllProducts()"
           >
             <span>全部商品</span>
-            @if (!newOnly()) {<small>{{ totalProducts() }}</small>}
+            @if (!newOnly() && !featuredOnly()) {<small>{{ totalProducts() }}</small>}
+          </button>
+
+          <button
+            class="all-products-filter"
+            [class.active]="newOnly()"
+            type="button"
+            (click)="selectSaleProducts()"
+          >
+            <span>特價專區</span>
           </button>
 
           @for (group of store.catalogFilterGroups(); track group.slug) {
@@ -59,7 +68,7 @@ import { ProductCardComponent } from '../../shared/components/product-card.compo
                     (click)="selectSubcategory(group.slug, 'all')"
                   >
                     <span class="filter-check"></span>
-                    <span>全部 @if (!newOnly()) {({{ group.itemCount }})}</span>
+                    <span>全部 @if (!newOnly() && !featuredOnly()) {({{ group.itemCount }})}</span>
                   </button>
 
                   @for (option of group.options; track option.slug) {
@@ -72,7 +81,7 @@ import { ProductCardComponent } from '../../shared/components/product-card.compo
                       (click)="selectSubcategory(group.slug, option.slug)"
                     >
                       <span class="filter-check"></span>
-                      <span>{{ option.name }} @if (!newOnly()) {({{ option.itemCount }})}</span>
+                      <span>{{ option.name }} @if (!newOnly() && !featuredOnly()) {({{ option.itemCount }})}</span>
                     </button>
                   }
                 </div>
@@ -154,6 +163,7 @@ export class CatalogPageComponent {
   readonly selectedSubcategory = signal('all');
   readonly keyword = signal('');
   readonly newOnly = signal(false);
+  readonly featuredOnly = signal(false);
   readonly totalProducts = computed(() => this.store.counts().reduce((n, item) => n + item.count, 0));
 
   readonly filteredProducts = computed(() => {
@@ -169,13 +179,13 @@ export class CatalogPageComponent {
         `${product.name} ${product.scientificName ?? ''} ${product.description}`
           .toLowerCase()
           .includes(term);
-      const matchesView = !this.newOnly() || product.isNew;
-      return matchesGroup && matchesSubcategory && matchesKeyword && matchesView;
+      return matchesGroup && matchesSubcategory && matchesKeyword;
     });
   });
 
   readonly pageTitle = computed(() => {
-    if (this.newOnly()) return '熱門商品';
+    if (this.newOnly()) return '特價專區';
+    if (this.featuredOnly()) return '熱門商品';
     const group = this.store
       .catalogFilterGroups()
       .find((item) => item.slug === this.selectedGroup());
@@ -205,7 +215,8 @@ export class CatalogPageComponent {
       this.expandedGroup.set(group);
       this.keyword.set(params.get('q') ?? '');
       this.newOnly.set(params.get('view') === 'new');
-      this.store.setCatalogFilter(group, group ? subcategory : 'all', params.get('q') ?? '', params.get('view') === 'new');
+      this.featuredOnly.set(params.get('view') === 'featured');
+      this.store.setCatalogFilter(group, group ? subcategory : 'all', params.get('q') ?? '', params.get('view') === 'new' ? 'sale' : params.get('view') === 'featured' ? 'featured' : null);
     });
   }
 
@@ -225,7 +236,15 @@ export class CatalogPageComponent {
   selectAllProducts(): void {
     this.router.navigate([], {
       relativeTo: this.route,
-      queryParams: { group: null, subcategory: null, category: null },
+      queryParams: { group: null, subcategory: null, category: null, view: null },
+      queryParamsHandling: 'merge',
+    });
+  }
+
+  selectSaleProducts(): void {
+    this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { group: null, subcategory: null, category: null, view: 'new' },
       queryParamsHandling: 'merge',
     });
   }
@@ -241,6 +260,7 @@ export class CatalogPageComponent {
         group: groupSlug,
         subcategory: subcategorySlug === 'all' ? null : subcategorySlug,
         category: null,
+        view: null,
       },
       queryParamsHandling: 'merge',
     });

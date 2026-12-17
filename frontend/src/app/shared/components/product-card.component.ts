@@ -17,7 +17,9 @@ import { FavoritesService } from '../../core/services/favorites.service';
         class="product-card__visual"
         [style.background]="product.gradient"
       >
-        @if (product.badge) {
+        @if (product.isSaleFeatured) {
+          <span class="sale-badge" aria-label="特價中">SALE <span aria-hidden="true">✦</span></span>
+        } @else if (product.badge) {
           <span class="product-card__badge">{{ product.badge }}</span>
         }
         <a class="product-card__image-link" [routerLink]="['/product', product.slug]" [attr.aria-label]="'查看' + product.name">

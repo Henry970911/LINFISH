@@ -71,6 +71,13 @@ describe('商品分類操作', () => {
     request.flush(null);
     await update;
     expect(component.products()[0].isWeeklyFeatured).toBe(true);
+    const saleUpdate = component.toggleSaleFeatured(component.products()[0]);
+    const saleRequest = http.expectOne(r => r.method === 'PATCH' && r.url.endsWith('/products/8/sale-featured'));
+    expect(saleRequest.request.body).toEqual({ isSaleFeatured: true });
+    saleRequest.flush(null);
+    await saleUpdate;
+    expect(component.products()[0].isSaleFeatured).toBe(true);
+    expect(component.products()[0].isWeeklyFeatured).toBe(true);
     http.verify();
   });
   it('新增商品資料不完整時列出缺少的欄位並停止送出', async () => {

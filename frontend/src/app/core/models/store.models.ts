@@ -41,6 +41,7 @@ export interface Product {
   temperature: string;
   stock: number;
   featured?: boolean;
+  isSaleFeatured?: boolean;
   isNew?: boolean;
   hasPurchasableOptions?: boolean;
   image?: string | null;
