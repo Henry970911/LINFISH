@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
+using System.Security.Cryptography;
 
 namespace LinfishAppcation.Controllers;
 
@@ -13,6 +14,34 @@ public sealed class CommerceSettingsController(AppDbContext db):ControllerBase
  public sealed record TaxInput(string? Name,decimal RatePercent,bool PriceIncludesTax,bool AllowMixed,bool IsActive);
  public sealed record ShippingInput(string? Name,string? TemperatureZone,decimal BaseFee,decimal? FreeThreshold,bool IsActive);
  public sealed record ActiveInput(bool? IsActive, bool? ExpectedActive);
+ public sealed record CouponInput(decimal PayPercent);
+
+ [HttpGet("coupon")]
+ public async Task<IActionResult> Coupon(CancellationToken ct)
+ {
+  await Connection.OpenAsync(ct);
+  await using var cmd=new NpgsqlCommand("select code,pay_percent,valid_month,valid_month=date_trunc('month',now() at time zone 'Asia/Taipei')::date from cmepms.monthly_coupon where singleton",Connection);
+  await using var r=await cmd.ExecuteReaderAsync(ct);
+  if(!await r.ReadAsync(ct))return Ok((object?)null);
+  return Ok(new {code=r.GetString(0),payPercent=r.GetDecimal(1),validMonth=r.GetDateTime(2).ToString("yyyy-MM"),isActive=r.GetBoolean(3)});
+ }
+
+ [HttpPost("coupon")]
+ public async Task<IActionResult> GenerateCoupon(CouponInput input,CancellationToken ct)
+ {
+  if(input.PayPercent is <= 0 or >= 100 || decimal.Round(input.PayPercent,2)!=input.PayPercent)return BadRequest(new{message="請輸入大於 0 且小於 100 的付款百分比（最多兩位小數）。"});
+  await Connection.OpenAsync(ct);
+  const string alphabet="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  for(var attempt=0;attempt<10;attempt++){
+   var chars=new char[6];for(var i=0;i<chars.Length;i++)chars[i]=alphabet[RandomNumberGenerator.GetInt32(alphabet.Length)];
+   if(!chars.Any(char.IsDigit) || !chars.Any(char.IsLetter))continue;
+   var code=new string(chars);
+   await using var cmd=new NpgsqlCommand("insert into cmepms.monthly_coupon(singleton,code,pay_percent,valid_month,created_at) values(true,@code,@percent,date_trunc('month',now() at time zone 'Asia/Taipei')::date,now()) on conflict(singleton) do update set code=excluded.code,pay_percent=excluded.pay_percent,valid_month=excluded.valid_month,created_at=now() where cmepms.monthly_coupon.code<>excluded.code returning code",Connection);
+   cmd.Parameters.AddWithValue("code",code);cmd.Parameters.AddWithValue("percent",input.PayPercent);
+   if(await cmd.ExecuteScalarAsync(ct) is not null)return Ok(new{code});
+  }
+  return Conflict(new{message="無法產生新的優惠碼，請再試一次。"});
+ }
 
  [HttpPatch("taxes/{id:long}/active")]
  public Task<IActionResult> SetTaxActive(long id, ActiveInput input, CancellationToken ct) => SetActive("cmepms.tax_type", id, input, ct);

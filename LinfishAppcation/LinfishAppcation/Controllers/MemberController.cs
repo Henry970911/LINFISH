@@ -19,8 +19,11 @@ public sealed class MembersController(AppDbContext dbContext, VipMembershipServi
     public async Task<IActionResult> VipProgress(CancellationToken cancellationToken)
     {
         var subject = User.FindFirstValue("sub") ?? User.FindFirstValue(ClaimTypes.NameIdentifier);
+
         if (!Guid.TryParse(subject, out var userId)) return Unauthorized();
+
         var progress = await vipMembership.GetProgressAsync(userId, cancellationToken);
+
         return progress is null ? NotFound() : Ok(progress);
     }
 
@@ -28,12 +31,16 @@ public sealed class MembersController(AppDbContext dbContext, VipMembershipServi
     public async Task<ActionResult<MemberDto>> UpdateMe(UpdateProfileRequest request, CancellationToken cancellationToken)
     {
         var subject = User.FindFirstValue("sub") ?? User.FindFirstValue(ClaimTypes.NameIdentifier);
+
         if (!Guid.TryParse(subject, out var userId)) return Unauthorized();
 
         var name = request.Name?.Trim();
+
         var phone = string.IsNullOrWhiteSpace(request.Phone) ? null : request.Phone.Trim();
+
         if (string.IsNullOrEmpty(name) || name.Length > 100 || name.Any(char.IsControl))
             return BadRequest(new { message = "請輸入有效的姓名，最多 100 個字元。" });
+
         if (phone is { Length: > 30 } || (phone?.Any(char.IsControl) ?? false))
             return BadRequest(new { message = "請輸入有效的手機號碼，最多 30 個字元。" });
 
@@ -43,18 +50,16 @@ public sealed class MembersController(AppDbContext dbContext, VipMembershipServi
                 .SetProperty(item => item.UserName, name)
                 .SetProperty(item => item.UserPhone, phone)
                 .SetProperty(item => item.UpdatedAt, DateTime.UtcNow), cancellationToken);
+
         if (updated == 0) return Unauthorized();
 
         return await GetMe(cancellationToken);
     }
 
     [HttpGet("me")]
-    public async Task<ActionResult<MemberDto>> GetMe(
-        CancellationToken cancellationToken)
+    public async Task<ActionResult<MemberDto>> GetMe(CancellationToken cancellationToken)
     {
-        var subject =
-            User.FindFirstValue("sub")
-            ?? User.FindFirstValue(ClaimTypes.NameIdentifier);
+        var subject = User.FindFirstValue("sub") ?? User.FindFirstValue(ClaimTypes.NameIdentifier);
 
         if (!Guid.TryParse(subject, out var userId))
         {
@@ -77,10 +82,7 @@ public sealed class MembersController(AppDbContext dbContext, VipMembershipServi
 
         if (member is null)
         {
-            return NotFound(new
-            {
-                message = "找不到會員資料"
-            });
+            return NotFound(new { message = "找不到會員資料" });
         }
 
         return Ok(member);

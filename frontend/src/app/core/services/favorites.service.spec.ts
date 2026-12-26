@@ -49,6 +49,21 @@ describe('會員商品收藏', () => {
     expect(favorites.items()).toEqual([]);
   });
 
+  it('同一會員重新登入後重新載入後端收藏', async () => {
+    const favorites = TestBed.inject(FavoritesService);
+    const http = TestBed.inject(HttpTestingController);
+    const saved = [{productId:12,name:'魚',group:'FISI',available:true,image:null,price:100,hasOptions:true}];
+    member.set({userNo:'LF1',memberTier:'Regular'}); authenticated.set(true); TestBed.tick();
+    http.expectOne(r=>r.method==='GET' && r.url.endsWith('/favorites')).flush(saved);
+    await Promise.resolve();
+    authenticated.set(false); member.set(null); TestBed.tick();
+    expect(favorites.items()).toEqual([]);
+    member.set({userNo:'LF1',memberTier:'Regular'}); authenticated.set(true); TestBed.tick();
+    http.expectOne(r=>r.method==='GET' && r.url.endsWith('/favorites')).flush(saved);
+    await Promise.resolve();
+    expect(favorites.has(12)).toBe(true);
+  });
+
   it('收藏失敗時不會顯示為已收藏', async () => {
     const favorites = TestBed.inject(FavoritesService);
     const http = TestBed.inject(HttpTestingController);

@@ -57,6 +57,16 @@ public static class DatabaseInitializer
             create index if not exists ix_order_notification_pending
                 on cmepms.order_notification_outbox (next_attempt_at, id) where sent_at is null;
 
+            create table if not exists cmepms.member_cart_item
+            (
+                member_id uuid not null references cmbase.ogcusr(id) on delete cascade,
+                sku_id bigint not null references cmepms.product_sku(id) on delete cascade,
+                quantity integer not null check (quantity between 1 and 100000),
+                created_at timestamptz not null default now(),
+                updated_at timestamptz not null default now(),
+                primary key (member_id, sku_id)
+            );
+
             -- 登入狀態獨立於會員主表。Refresh Token 只保存雜湊值，
             -- 登出、閒置逾時或絕對期限到達後，後端可立即撤銷 Session。
             create table if not exists cmbase.ogcsession

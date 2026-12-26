@@ -5,6 +5,7 @@ import { DomSanitizer } from '@angular/platform-browser';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { StoreService } from '../../core/services/store.service';
+import { RecommendedProductsComponent } from './recommended-products.component';
 
 export function youtubeVideoId(value: string | null | undefined): string | null {
   if (!value) return null;
@@ -21,7 +22,7 @@ export function youtubeVideoId(value: string | null | undefined): string | null 
   } catch { return null; }
 }
 
-@Component({ selector:'app-product-detail-page', standalone:true, imports:[CurrencyPipe,FormsModule,RouterLink], template:`
+@Component({ selector:'app-product-detail-page', standalone:true, imports:[CurrencyPipe,FormsModule,RouterLink,RecommendedProductsComponent], template:`
   @if(product(); as p){
     <div class="container breadcrumb"><a routerLink="/catalog">所有商品</a><span>/</span><b>{{p.name}}</b></div>
     <section class="container product-detail">
@@ -52,17 +53,18 @@ export function youtubeVideoId(value: string | null | undefined): string | null 
             }@else{<div class="purchase-field"><span class="purchase-field__label">{{p.variationName || '商品規格'}}</span><div class="sku-options">@for(s of p.skus ?? [];track s.id){<button type="button" class="sku-option" [class.selected]="skuId === s.id" [disabled]="s.stockQty <= 0" [attr.aria-pressed]="skuId === s.id" (click)="selectSku(s.id)">{{s.skuName}}{{s.stockQty <= 0 ? '（缺貨）' : ''}}</button>}@empty{<span>目前沒有可購買的規格</span>}</div></div>}
             <div class="purchase-field"><label class="purchase-field__label" for="product-quantity">購買組數</label><div class="quantity-control"><button type="button" aria-label="減少組數" (click)="changeQuantity(-1)" [disabled]="quantity <= 1">−</button><input id="product-quantity" type="number" min="1" step="1" [max]="chosenSku()?.stockQty || null" [(ngModel)]="quantity" /><button type="button" aria-label="增加組數" (click)="changeQuantity(1)" [disabled]="!chosenSku() || quantity >= chosenSku()!.stockQty">＋</button></div>@if(chosenSku();as s){<span class="stock-note">最多可購買 {{s.stockQty}} 組</span>}</div>
           </div>
-          <button class="btn btn--coral product-add" type="button" (click)="add()">加入購物車 <span aria-hidden="true">→</span></button><p class="purchase-message" role="status">{{message()}}</p>
+          <button class="btn btn--coral product-add" type="button" [disabled]="store.cartBusy() || !store.cartLoaded()" (click)="add()">加入購物車 <span aria-hidden="true">→</span></button><p class="purchase-message" role="status">{{message() || store.cartError()}}</p>
         }@else{<div class="detail-login"><p>登入會員後即可查看價格與購買。</p><a class="btn btn--dark" routerLink="/login">會員登入</a></div>}
       </div>
     </section>
+    <app-recommended-products [product]="p" />
   }@else{<div class="empty-state page-empty"><h2>商品資料載入中或不存在</h2><p>{{store.catalogError()}}</p><a routerLink="/catalog">回到商品列表</a></div>}
 ` })
 export class ProductDetailPageComponent {
   readonly store=inject(StoreService); private route=inject(ActivatedRoute);
   private sanitizer=inject(DomSanitizer);
   private id=signal<string | null>(null);
-  constructor(){const destroyRef=inject(DestroyRef);this.route.paramMap.pipe(takeUntilDestroyed(destroyRef)).subscribe(params=>{const id=params.get('slug');this.id.set(id);if(id)void this.store.loadProduct(id);});destroyRef.onDestroy(()=>this.store.clearProduct());}
+  constructor(){const destroyRef=inject(DestroyRef);this.route.paramMap.pipe(takeUntilDestroyed(destroyRef)).subscribe(params=>{const id=params.get('slug');this.id.set(id);this.skuId=0;this.quantity=1;this.selectedAttributes={};this.selectedImage.set(null);this.videoSelected.set(false);this.descriptionExpanded.set(false);this.message.set('');if(id)void this.store.loadProduct(id);});destroyRef.onDestroy(()=>this.store.clearProduct());}
   readonly product=computed(()=>this.store.productBySlug(this.id()));
   readonly videoId=computed(()=>youtubeVideoId(this.product()?.videoUrl));
   readonly videoEmbed=computed(()=>{const id=this.videoId();return id ? this.sanitizer.bypassSecurityTrustResourceUrl(`https://www.youtube-nocookie.com/embed/${id}`) : null;});
@@ -90,5 +92,5 @@ export class ProductDetailPageComponent {
   chosenSku(){return this.product()?.skus?.find(s=>s.id===this.skuId);}
   selectSku(id:number){this.videoSelected.set(false);this.skuId=id;this.quantity=1;this.selectedImage.set(this.product()?.skus?.find(s=>s.id===id)?.imageKey ?? null);this.message.set('');}
   changeQuantity(amount:number){const stock=this.chosenSku()?.stockQty ?? 0;this.quantity=Math.max(1,Math.min(stock||1,(Number(this.quantity)||1)+amount));}
-  add(){const p=this.product();const s=p?.skus?.find(x=>x.id===this.skuId);if(!p || !s || s.price===null || !Number.isInteger(this.quantity) || this.quantity<1 || this.quantity>s.stockQty){this.message.set('請選擇有庫存的規格與有效數量。');return;}this.store.addToCart({...p,image:s.imageKey || p.image,skuId:s.id,skuName:s.skuName,price:s.price,stock:s.stockQty},this.quantity);this.message.set('已加入購物車。');}
+  async add(){const p=this.product();const s=p?.skus?.find(x=>x.id===this.skuId);if(!p || !s || s.price===null || !Number.isInteger(this.quantity) || this.quantity<1 || this.quantity>s.stockQty){this.message.set('請選擇有庫存的規格與有效數量。');return;}const added=await this.store.addToCart({...p,image:s.imageKey || p.image,skuId:s.id,skuName:s.skuName,price:s.price,stock:s.stockQty},this.quantity);this.message.set(added ? '已加入購物車。' : this.store.cartError() || '購物車尚未準備完成，請稍後重試。');}
 }

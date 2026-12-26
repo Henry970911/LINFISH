@@ -16,6 +16,8 @@ export class StoreService {
   private loadGeneration = 0;
   private detailGeneration = 0;
   private cartGeneration = 0;
+  private cartRefreshGeneration = 0;
+  private cartMember: string | null = null;
   private query: { group?: string; category?: string; q?: string; featuredOnly?: string; saleOnly?: string } = {};
   private featuredGeneration = 0;
   private featuredActive = false;
@@ -36,6 +38,13 @@ export class StoreService {
   readonly products = signal<Product[]>([]);
   readonly orders = signal<import('../models/store.models').OrderSummary[]>([]);
   readonly cart = signal<CartItem[]>([]);
+  readonly selectedCartIds = signal<Set<number>>(new Set());
+  readonly selectedCart = computed(() => this.cart().filter(item => item.product.skuId != null && this.selectedCartIds().has(item.product.skuId)));
+  readonly selectedCartSubtotal = computed(() => this.selectedCart().reduce((sum, item) => sum + item.product.price * item.quantity, 0));
+  readonly selectedCartStockValid = computed(() => this.selectedCart().every(item => item.quantity <= item.product.stock));
+  readonly cartBusy = signal(false);
+  readonly cartLoaded = signal(false);
+  readonly cartError = signal('');
   readonly catalogError = signal('');
   
   // 會員狀態直接連結真實登入 session，不再使用 demo 帳號狀態。
@@ -56,7 +65,14 @@ export class StoreService {
 
   // 2026-11-27：庫存變更時重讀商品，並同步購物車中規格的庫存數。
   constructor() {
-    effect(() => { if (!this.isMember()) this.clearCart(); void this.loadCatalog(); void this.loadCounts(); if(this.detailId) void this.loadProduct(this.detailId); if(this.featuredActive) void this.loadFeatured(); });
+    effect(() => {
+      const member = this.isMember() && this.authService.currentMember()?.memberTier.toLowerCase() !== 'admin' ? this.authService.currentMember()?.userNo ?? null : null;
+      if (member !== this.cartMember) {
+        this.cartMember = member; this.cartGeneration++; this.cart.set([]); this.selectedCartIds.set(new Set()); this.cartLoaded.set(false); this.cartBusy.set(false); this.cartError.set('');
+        if (member) untracked(() => void this.loadCart());
+      }
+      void this.loadCatalog(); void this.loadCounts(); if(this.detailId) void this.loadProduct(this.detailId); if(this.featuredActive) void this.loadFeatured();
+    });
     this.inventoryUpdates.changes.pipe(takeUntilDestroyed()).subscribe(() => { void this.loadCatalog(true); void this.loadCounts(); if(this.detailId) void this.loadProduct(this.detailId); if(this.featuredActive) void this.loadFeatured(); void this.refreshCart(); });
   }
 
@@ -125,6 +141,11 @@ export class StoreService {
     return items.map(p => { const group=groupMap[p.proNo] ?? ''; const option=CATALOG_FILTER_GROUPS.find(g=>g.slug===group)?.options[Number(p.categoryNo.slice(4))]; const prices=p.skus.flatMap(s=>s.price===null?[]:[s.price]); return {id:p.id,slug:String(p.id),name:p.productName,categorySlug:group,groupSlug:group,subcategorySlug:option?.slug ?? p.categoryNo,price:prices.length?Math.min(...prices):0,emoji:'🐠',gradient:'#edf5f1',description:p.description,careLevel:'入門',size:'',temperature:'',stock:p.totalStock,inventoryUnit:p.inventoryUnit,image:p.image,images:p.images,videoUrl:p.videoUrl,variationName:p.variationName,featured:p.isWeeklyFeatured,isNew:p.isWeeklyFeatured,isSaleFeatured:p.isSaleFeatured,skus:p.skus} satisfies Product; });
   }
 
+  async recommendationProducts(group: string, limit = 4): Promise<Product[]> {
+    const code = this.groupCodes[group];
+    return code ? this.fetchProducts({group:code,limit,offset:0}) : [];
+  }
+
   startFeatured(): void { this.featuredActive = true; void this.loadFeatured(); }
   stopFeatured(): void { this.featuredActive = false; this.featuredGeneration++; }
   private async loadFeatured(): Promise<void> {
@@ -150,14 +171,36 @@ export class StoreService {
     catch { if(generation===this.detailGeneration)this.catalogError.set('商品資料無法載入，請稍後再試。'); }
   }
   clearProduct(): void { this.detailId=null; this.detailGeneration++; this.detailProduct.set(undefined); }
+  async loadCart(): Promise<void> {
+    const member = this.cartMember;
+    if (!member || this.cartBusy()) return;
+    const generation = ++this.cartGeneration;
+    this.cartBusy.set(true); this.cartError.set('');
+    try {
+      const rows = await firstValueFrom(this.http.get<{skuId:number;productId:number;quantity:number;skuName:string;productName:string}[]>(`${environment.apiBaseUrl}/cart`));
+      const ids = [...new Set(rows.map(row => row.productId))];
+      const products = (await Promise.all(ids.map(id => this.fetchProducts({productId:id,limit:1})))).flat();
+      if (generation !== this.cartGeneration || member !== this.cartMember) return;
+      this.cart.set(rows.map(row => {
+        const product = products.find(item => item.id === row.productId);
+        const sku = product?.skus?.find(item => item.id === row.skuId);
+        const base: Product = product ?? {id:row.productId,slug:String(row.productId),name:row.productName,categorySlug:'',groupSlug:'',subcategorySlug:'',price:0,emoji:'🐠',gradient:'#edf5f1',description:'',careLevel:'入門',size:'',temperature:'',stock:0};
+        return {product:{...base,skuId:row.skuId,skuName:row.skuName,price:sku?.price ?? 0,stock:sku?.price == null ? 0 : sku.stockQty,image:sku?.imageKey || base.image},quantity:row.quantity};
+      }));
+      const availableIds = new Set(rows.map(row => row.skuId));
+      this.selectedCartIds.update(ids => new Set([...ids].filter(id => availableIds.has(id))));
+      this.cartLoaded.set(true);
+    } catch { if (generation === this.cartGeneration && member === this.cartMember) this.cartError.set('購物車無法載入，請稍後重試。'); }
+    finally { if (generation === this.cartGeneration && member === this.cartMember) this.cartBusy.set(false); }
+  }
   async refreshCart(): Promise<void> {
-    const generation=++this.cartGeneration; const ids=[...new Set(this.cart().map(item=>item.product.id))];
+    const generation=++this.cartRefreshGeneration; const member=this.cartMember; const ids=[...new Set(this.cart().map(item=>item.product.id))];
     if(!ids.length)return;
     try {
       const results=await Promise.all(ids.map(id=>this.fetchProducts({productId:id,limit:1})));
-      if(generation!==this.cartGeneration)return;
+      if(generation!==this.cartRefreshGeneration || member!==this.cartMember)return;
       const products=results.flat();
-      this.cart.update(items=>items.map(item=>{const product=products.find(p=>p.id===item.product.id);const sku=product?.skus?.find(s=>s.id===item.product.skuId);return {...item,product:{...item.product,image:sku?.imageKey || product?.image || item.product.image,stock:sku?.stockQty ?? 0}};}));
+      this.cart.update(items=>items.map(item=>{const product=products.find(p=>p.id===item.product.id);const sku=product?.skus?.find(s=>s.id===item.product.skuId);return {...item,product:{...item.product,image:sku?.imageKey || product?.image || item.product.image,price:sku?.price ?? item.product.price,stock:sku?.price == null ? 0 : sku.stockQty}};}));
     } catch { this.catalogError.set('商品庫存無法更新，請稍後再試。'); }
   }
 
@@ -170,32 +213,53 @@ export class StoreService {
     return this.products().filter((item) => item.categorySlug === categorySlug);
   }
 
-  addToCart(product: Product, quantity = 1): void {
-    if (!this.isMember() || !product.skuId || quantity < 1 || quantity > product.stock) return;
-    this.cart.update((items) => {
-      const existing = items.find((item) => item.product.skuId === product.skuId);
-      if (existing) {
-        return items.map((item) =>
-          item.product.skuId === product.skuId ? { ...item, quantity: Math.min(product.stock, item.quantity + quantity) } : item,
-        );
-      }
-      return [...items, { product, quantity }];
-    });
+  async addToCart(product: Product, quantity = 1): Promise<boolean> {
+    if (!this.isMember() || !this.cartLoaded() || this.cartBusy() || !product.skuId || quantity < 1 || quantity > product.stock) return false;
+    const member=this.cartMember; const generation=this.cartGeneration;
+    this.cartBusy.set(true); this.cartError.set('');
+    try {
+      const result=await firstValueFrom(this.http.post<{quantity:number}>(`${environment.apiBaseUrl}/cart/${product.skuId}`,{quantity}));
+      if(member!==this.cartMember || generation!==this.cartGeneration)return false;
+      this.cart.update(items=>[...items.filter(item=>item.product.skuId!==product.skuId),{product,quantity:result.quantity}]);
+      return true;
+    } catch { if(member===this.cartMember) this.cartError.set('無法加入購物車，請確認庫存並稍後重試。'); return false; }
+    finally { if(member===this.cartMember && generation===this.cartGeneration)this.cartBusy.set(false); }
   }
 
-  updateQuantity(productId: number, quantity: number): void {
+  async updateQuantity(productId: number, quantity: number): Promise<void> {
     if (quantity <= 0) return this.removeFromCart(productId);
-    this.cart.update((items) =>
-      items.map((item) => (item.product.skuId === productId ? { ...item, quantity: quantity > item.quantity ? Math.min(quantity, Math.max(item.quantity, item.product.stock)) : quantity } : item)),
-    );
+    const item=this.cart().find(x=>x.product.skuId===productId);
+    if (!item || this.cartBusy() || !this.cartLoaded()) return;
+    const next=quantity > item.quantity ? Math.min(quantity, Math.max(item.quantity,item.product.stock)) : quantity;
+    const member=this.cartMember; const generation=this.cartGeneration; this.cartBusy.set(true); this.cartError.set('');
+    try { await firstValueFrom(this.http.put(`${environment.apiBaseUrl}/cart/${productId}`,{quantity:next})); if(member===this.cartMember && generation===this.cartGeneration)this.cart.update(items=>items.map(x=>x.product.skuId===productId?{...x,quantity:next}:x)); }
+    catch { if(member===this.cartMember)this.cartError.set('無法更新購物車，請稍後重試。'); }
+    finally { if(member===this.cartMember && generation===this.cartGeneration)this.cartBusy.set(false); }
   }
 
-  removeFromCart(productId: number): void {
-    this.cart.update((items) => items.filter((item) => item.product.skuId !== productId));
+  async removeFromCart(productId: number): Promise<void> {
+    if(this.cartBusy() || !this.cartLoaded())return;
+    const member=this.cartMember; const generation=this.cartGeneration; this.cartBusy.set(true); this.cartError.set('');
+    try { await firstValueFrom(this.http.delete(`${environment.apiBaseUrl}/cart/${productId}`)); if(member===this.cartMember && generation===this.cartGeneration){this.cart.update(items=>items.filter(item=>item.product.skuId!==productId));this.setCartSelected(productId,false);} }
+    catch { if(member===this.cartMember)this.cartError.set('無法移除商品，請稍後重試。'); }
+    finally { if(member===this.cartMember && generation===this.cartGeneration)this.cartBusy.set(false); }
   }
 
   clearCart(): void {
     this.cart.set([]);
+    this.selectedCartIds.set(new Set());
+  }
+
+  setCartSelected(skuId: number, selected: boolean): void {
+    this.selectedCartIds.update(ids => { const next = new Set(ids); if (selected) next.add(skuId); else next.delete(skuId); return next; });
+  }
+  selectAllCart(selected: boolean): void {
+    this.selectedCartIds.set(new Set(selected ? this.cart().flatMap(item => item.product.skuId == null ? [] : [item.product.skuId]) : []));
+  }
+  completeCartItems(items: {skuId: number | undefined; quantity: number}[]): void {
+    this.cart.update(current => current.filter(item => !items.some(done => done.skuId === item.product.skuId && done.quantity === item.quantity)));
+    this.selectedCartIds.set(new Set());
+    void this.loadCart();
   }
 
 }

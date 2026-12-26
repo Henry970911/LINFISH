@@ -85,7 +85,7 @@ import { AfterSale, OrderDetail, OrderService, OrderStats, OrderSummary } from '
           <div><dt>商品小計</dt><dd>{{d.order.subtotal | currency:'TWD':'NT$' : '1.0-2'}}</dd></div>
           <div><dt>稅額合計 <small>（含售價內稅額）</small></dt><dd>{{d.order.taxAmount | currency:'TWD':'NT$' : '1.0-2'}}</dd></div>
           <div><dt>{{d.order.shippingMethodName || '配送'}}運費</dt><dd>{{d.order.shipping | currency:'TWD':'NT$' : '1.0-2'}}</dd></div>
-          <div><dt>折扣</dt><dd>{{d.order.discount | currency:'TWD':'NT$' : '1.0-2'}}</dd></div>
+          <div><dt>折扣</dt><dd>{{d.order.discount | currency:'TWD':'NT$' : '1.0-2'}} @if(d.order.couponCode){（{{d.order.couponCode}}）}</dd></div>
           <div class="order-amounts__total"><dt>訂單總額</dt><dd>{{d.order.total | currency:'TWD':'NT$' : '1.0-2'}}</dd></div>
         </dl>
       </section>

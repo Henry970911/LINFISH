@@ -169,7 +169,7 @@ import { orderStatusName } from './order-status';
                   </div>
                   <div>
                     <dt>折扣</dt>
-                    <dd>{{ d.order.discount | currency: 'TWD' : 'NT$' : '1.0-2' }}</dd>
+                    <dd>{{ d.order.discount | currency: 'TWD' : 'NT$' : '1.0-2' }} @if(d.order.couponCode){（{{d.order.couponCode}}）}</dd>
                   </div>
                   <div class="amount-total">
                     <dt>訂單總額</dt>

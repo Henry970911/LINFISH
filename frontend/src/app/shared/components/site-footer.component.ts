@@ -1,4 +1,4 @@
-import { Component } from '@angular/core';
+import { Component, Input } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
 @Component({
@@ -6,7 +6,7 @@ import { RouterLink } from '@angular/router';
   standalone: true,
   imports: [RouterLink],
   template: `
-    <section class="newsletter">
+    @if (showNewsletter) { <section class="newsletter">
       <div class="container newsletter__inner">
         <div>
           <span class="eyebrow">魚軒水族館電子報</span>
@@ -22,7 +22,7 @@ import { RouterLink } from '@angular/router';
           </button>
         </form>
       </div>
-    </section>
+    </section> }
     <footer class="site-footer">
       <div class="container footer-grid">
         <div class="footer-brand">
@@ -74,4 +74,4 @@ import { RouterLink } from '@angular/router';
     @media (max-width: 600px) { footer .footer-grid { grid-template-columns: 1fr 1fr; gap: 32px 24px; } footer .footer-brand { grid-column: 1 / -1; } .footer-hours__columns { gap: 18px; } }
   `],
 })
-export class SiteFooterComponent {}
+export class SiteFooterComponent { @Input() showNewsletter = true; }

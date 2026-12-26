@@ -22,6 +22,9 @@
 .setting-tags span { padding:5px 8px; border-radius:6px; background:#f2f7f4; color:#627b71; font-size:11px; }
 .setting-edit { display:flex; justify-content:space-between; width:100%; margin-top:auto; padding:13px 0 0; border:0; border-top:1px solid #e8efeb; background:none; color:#167158; font-size:12px; font-weight:700; cursor:pointer; }
 .settings-empty { color:#718780; font-size:13px; }
+.coupon-form { display:grid; gap:12px; }
+.coupon-form label { display:grid; gap:6px; color:#173c37; font-size:13px; font-weight:700; }
+.coupon-form input { min-width:0; padding:10px 12px; border:1px solid #d5dfdb; border-radius:8px; font:inherit; }
 .settings-editor { width:min(760px,calc(100% - 32px)); max-height:calc(100dvh - 32px); overflow:auto; margin:auto; padding:28px; border:1px solid #dce9e2; border-radius:18px; box-shadow:0 24px 70px #102f2d50; }
 .settings-editor::backdrop { background:rgba(10,35,33,.55); backdrop-filter:blur(5px); }
 .editor-message { margin:0 0 18px; padding:10px 12px; border-radius:8px; background:#fff1ee; color:#a33e35; font-size:13px; }

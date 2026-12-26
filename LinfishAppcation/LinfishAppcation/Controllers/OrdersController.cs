@@ -4,6 +4,7 @@ using System.Text;
 using LinfishAppcation.Data;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using LinfishAppcation.Services;
@@ -14,8 +15,8 @@ namespace LinfishAppcation.Controllers;
 public sealed class OrdersController(AppDbContext db, InventoryNotifications inventoryNotifications, IConfiguration config, ProductImageService imageService, VipMembershipService vipMembership) : ControllerBase
 {
     private NpgsqlConnection Connection => (NpgsqlConnection)db.Database.GetDbConnection();
-    public sealed record OrderInput(string? RecipientName, string? RecipientPhone, string? ShippingAddress, List<CheckoutItem>? Items, long? ShippingMethodId, decimal? ExpectedTotal);
-    public sealed record QuoteInput(List<CheckoutItem>? Items, long? ShippingMethodId);
+    public sealed record OrderInput(string? RecipientName, string? RecipientPhone, string? ShippingAddress, List<CheckoutItem>? Items, long? ShippingMethodId, decimal? ExpectedTotal, string? StoreName, string? StoreId, string? StoreAddress, string? CouponCode);
+    public sealed record QuoteInput(List<CheckoutItem>? Items, long? ShippingMethodId, string? CouponCode);
 
     // 2026-11-27：刪除未付款訂單及其商品明細；保留付款、售後及核對中的訂單。
     [HttpDelete("{id:long}"), Authorize(Roles = "admin")]
@@ -33,6 +34,7 @@ public sealed class OrdersController(AppDbContext db, InventoryNotifications inv
         }
         try
         {
+            await using (var usage = new NpgsqlCommand("delete from cmepms.monthly_coupon_usage where order_id=@id", Connection, tx)) { usage.Parameters.AddWithValue("id", id); await usage.ExecuteNonQueryAsync(ct); }
             await using (var items = new NpgsqlCommand("delete from cmepms.order_item where order_id=@id", Connection, tx)) { items.Parameters.AddWithValue("id", id); await items.ExecuteNonQueryAsync(ct); }
             await using (var order = new NpgsqlCommand("delete from cmepms.orders where id=@id", Connection, tx)) { order.Parameters.AddWithValue("id", id); await order.ExecuteNonQueryAsync(ct); }
             await tx.CommitAsync(ct);
@@ -44,10 +46,11 @@ public sealed class OrdersController(AppDbContext db, InventoryNotifications inv
         }
     }
 
-    [HttpPost("quote"), Authorize(Roles = "member")]
+    [HttpPost("quote"), Authorize(Roles = "member"), EnableRateLimiting("session")]
     public async Task<IActionResult> Quote(QuoteInput input, CancellationToken ct)
     {
-        try { await Connection.OpenAsync(ct); var quote = await CheckoutCalculator.Calculate(Connection, null, input.Items, input.ShippingMethodId, false, ct); return Ok(quote); }
+        if (!Guid.TryParse(User.FindFirstValue("sub"), out var memberId)) return Unauthorized();
+        try { await Connection.OpenAsync(ct); var quote = await CheckoutCalculator.Calculate(Connection, null, input.Items, input.ShippingMethodId, false, ct, memberId, input.CouponCode); return Ok(quote); }
         catch (CheckoutException e) { return BadRequest(new { message = e.Message }); }
     }
 
@@ -57,7 +60,7 @@ public sealed class OrdersController(AppDbContext db, InventoryNotifications inv
         var userIdText = User.FindFirstValue("sub");
         if (!Guid.TryParse(userIdText, out var userId)) return Unauthorized();
         var name = input.RecipientName?.Trim(); var phone = input.RecipientPhone?.Trim(); var address = input.ShippingAddress?.Trim();
-        if (string.IsNullOrWhiteSpace(name) || name.Length > 100 || string.IsNullOrWhiteSpace(phone) || phone.Length > 30 || string.IsNullOrWhiteSpace(address) || address.Length > 500 || input.Items is null || input.Items.Any(x => !x.ExpectedUnitPrice.HasValue) || !input.ShippingMethodId.HasValue || !input.ExpectedTotal.HasValue)
+        if (string.IsNullOrWhiteSpace(name) || name.Length > 100 || string.IsNullOrWhiteSpace(phone) || phone.Length > 30 || input.Items is null || input.Items.Any(x => !x.ExpectedUnitPrice.HasValue) || !input.ShippingMethodId.HasValue || !input.ExpectedTotal.HasValue)
             return BadRequest(new { message = "請檢查收件資料及商品數量。" });
         var member = await db.Members.AsNoTracking().SingleOrDefaultAsync(m => m.Id == userId, ct);
         if (member is null || string.IsNullOrWhiteSpace(member.UserNo) || member.UserNo.Length > 30 || string.IsNullOrWhiteSpace(member.UserEmail) || member.UserEmail.Length > 254) return BadRequest(new { message = "會員資料不完整，無法建立訂單。" });
@@ -73,7 +76,18 @@ public sealed class OrdersController(AppDbContext db, InventoryNotifications inv
                 """, Connection, tx);
             customer.Parameters.AddWithValue("no", member.UserNo); customer.Parameters.AddWithValue("name", member.UserName); customer.Parameters.AddWithValue("email", member.UserEmail); customer.Parameters.Add("phone", NpgsqlTypes.NpgsqlDbType.Varchar).Value = (object?)member.UserPhone ?? DBNull.Value;
             var customerValue = await customer.ExecuteScalarAsync(ct); if (customerValue is null) return Conflict(new { message = "會員資料無法對應，請聯絡管理員。" });
-            var quote = await CheckoutCalculator.Calculate(Connection, tx, input.Items, input.ShippingMethodId, true, ct);
+            var quote = await CheckoutCalculator.Calculate(Connection, tx, input.Items, input.ShippingMethodId, true, ct, userId, input.CouponCode);
+            // TODO(ezShip): 正式串接後驗證回傳通路與門市資料，改用物流類型代碼並評估獨立儲存門市欄位。
+            // 目前依物流名稱辨識，將手動填入的門市資料合併存入收件地址，並未建立 ezShip 物流單。
+            var isFamilyMart = System.Text.RegularExpressions.Regex.IsMatch(quote.ShippingName, @"全家|family\s*mart", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+            if (isFamilyMart)
+            {
+                var storeName = input.StoreName?.Trim(); var storeId = input.StoreId?.Trim(); var storeAddress = input.StoreAddress?.Trim();
+                if (string.IsNullOrWhiteSpace(storeName) || storeName.Length > 100 || string.IsNullOrWhiteSpace(storeId) || storeId.Length > 30 || storeId.Contains('\n') || storeId.Contains('\r') || string.IsNullOrWhiteSpace(storeAddress) || storeAddress.Length > 350 || storeName.Contains('\n') || storeName.Contains('\r') || storeAddress.Contains('\n') || storeAddress.Contains('\r'))
+                    return BadRequest(new { message = "請填寫有效的全家門市名稱、店號及門市地址。" });
+                address = $"全家 {storeName}（店號：{storeId}） {storeAddress}";
+            }
+            if (string.IsNullOrWhiteSpace(address) || address.Length > 500) return BadRequest(new { message = "請檢查收件地址。" });
             if (quote.Total != input.ExpectedTotal.Value) return Conflict(new { message = "稅額或運費已變更，請重新確認訂單金額。" });
             // 2026-11-27：訂單成立時只檢查現有庫存，不扣庫存；確認付款時才扣除。
             var year = TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTimeOffset.UtcNow, "Asia/Taipei").Year;
@@ -85,9 +99,10 @@ public sealed class OrdersController(AppDbContext db, InventoryNotifications inv
             }
             string no = ""; long orderId = 0;
             // 2026-11-27：新訂單的付款狀態設為 10（待付款）。
-            await using var order = new NpgsqlCommand("insert into cmepms.orders(order_no,customer_id,stat,subtotal,shipping_fee,discount_amount,total_amount,recipient_name,recipient_phone,shipping_address,shipping_method_id,shipping_method_name,tax_amount) select @no,@customer,'10',@subtotal,@shipping,0,@total,@name,@phone,@address,@method,@method_name,@tax where not exists(select 1 from cmepms.orders where order_no=@no) on conflict do nothing returning id", Connection, tx);
+            await using var order = new NpgsqlCommand("insert into cmepms.orders(order_no,customer_id,stat,subtotal,shipping_fee,discount_amount,total_amount,recipient_name,recipient_phone,shipping_address,shipping_method_id,shipping_method_name,tax_amount,coupon_code) select @no,@customer,'10',@subtotal,@shipping,@discount,@total,@name,@phone,@address,@method,@method_name,@tax,@coupon where not exists(select 1 from cmepms.orders where order_no=@no) on conflict do nothing returning id", Connection, tx);
             var numberParameter = order.Parameters.Add("no", NpgsqlTypes.NpgsqlDbType.Varchar);
             order.Parameters.AddWithValue("customer", (long)customerValue); order.Parameters.AddWithValue("subtotal", quote.Subtotal); order.Parameters.AddWithValue("shipping", quote.ShippingFee); order.Parameters.AddWithValue("total", quote.Total); order.Parameters.AddWithValue("name", name); order.Parameters.AddWithValue("phone", phone); order.Parameters.AddWithValue("address", address); order.Parameters.AddWithValue("method", quote.SelectedShippingId); order.Parameters.AddWithValue("method_name", quote.ShippingName); order.Parameters.AddWithValue("tax", quote.TaxAmount);
+            order.Parameters.AddWithValue("discount", quote.DiscountAmount); order.Parameters.Add("coupon", NpgsqlTypes.NpgsqlDbType.Varchar).Value=(object?)quote.CouponCode ?? DBNull.Value;
             for (var attempt = 0; attempt < 100; attempt++)
             {
                 no = $"LF{year}{RandomNumberGenerator.GetInt32(10_000_000):D7}";
@@ -96,12 +111,25 @@ public sealed class OrdersController(AppDbContext db, InventoryNotifications inv
                 if (inserted is long id) { orderId = id; break; }
             }
             if (orderId == 0) return Conflict(new { message = "無法產生不重複的訂單編號，請稍後再試。" });
+            if (quote.CouponCode is not null)
+            {
+                await using var usage = new NpgsqlCommand("insert into cmepms.monthly_coupon_usage(member_id,valid_month,order_id,code) values(@member,date_trunc('month',now() at time zone 'Asia/Taipei')::date,@order,@code) on conflict(member_id,valid_month) do nothing returning order_id",Connection,tx);
+                usage.Parameters.AddWithValue("member",userId); usage.Parameters.AddWithValue("order",orderId); usage.Parameters.AddWithValue("code",quote.CouponCode);
+                if (await usage.ExecuteScalarAsync(ct) is null) return Conflict(new { message="本月已使用過優惠碼。" });
+            }
             foreach (var line in quote.Lines)
             {
                 await using var cmd = new NpgsqlCommand("insert into cmepms.order_item(order_id,sku_id,inventory_id,units_per_sale,product_name,sku_name,sku_no,unit_price,quantity,line_amount,tax_name,tax_rate_percent,price_includes_tax,tax_amount,image_key) values(@order,@sku,@inventory,@units,@product,@name,@no,@price,@qty,@amount,@tax_name,@rate,@included,@tax,(select coalesce(s.image_key,(select object_key from cmepms.product_image where product_id=s.product_id order by is_main desc,sort_order,id limit 1)) from cmepms.product_sku s where s.id=@sku))", Connection, tx);
                 cmd.Parameters.AddWithValue("inventory", line.InventoryId);
                 cmd.Parameters.AddWithValue("units", line.UnitsPerSale);
                 cmd.Parameters.AddWithValue("order", orderId); cmd.Parameters.AddWithValue("sku", line.SkuId); cmd.Parameters.AddWithValue("product", line.ProductName); cmd.Parameters.AddWithValue("name", line.SkuName); cmd.Parameters.AddWithValue("no", line.SkuNo); cmd.Parameters.AddWithValue("price", line.UnitPrice); cmd.Parameters.AddWithValue("qty", line.Quantity); cmd.Parameters.AddWithValue("amount", line.UnitPrice * line.Quantity + line.AdditionalTax); cmd.Parameters.AddWithValue("tax_name", line.TaxName); cmd.Parameters.AddWithValue("rate", line.TaxRate); cmd.Parameters.AddWithValue("included", line.IncludesTax); cmd.Parameters.AddWithValue("tax", line.TaxAmount); await cmd.ExecuteNonQueryAsync(ct);
+            }
+            // 只移除本次結帳的規格；下單與清除購物車必須在同一交易中完成。
+            await using (var clearCart = new NpgsqlCommand("delete from cmepms.member_cart_item c using cmepms.order_item i where c.member_id=@member and i.order_id=@order and c.sku_id=i.sku_id and c.quantity=i.quantity", Connection, tx))
+            {
+                clearCart.Parameters.AddWithValue("member", userId);
+                clearCart.Parameters.AddWithValue("order", orderId);
+                await clearCart.ExecuteNonQueryAsync(ct);
             }
             await tx.CommitAsync(ct); return Ok(new { id = orderId, orderNo = no, total = quote.Total });
         }
@@ -150,10 +178,10 @@ public sealed class OrdersController(AppDbContext db, InventoryNotifications inv
         var member = await db.Members.AsNoTracking().SingleOrDefaultAsync(m => m.Id == userId, ct);
         if (member is null || string.IsNullOrWhiteSpace(member.UserEmail)) return Unauthorized();
         await Connection.OpenAsync(ct); var admin = User.IsInRole("admin");
-        await using var cmd = new NpgsqlCommand("select o.order_no,o.stat,o.subtotal,o.shipping_fee,o.discount_amount,o.total_amount,o.recipient_name,o.recipient_phone,o.shipping_address,o.ordered_at,c.customer_no,c.customer_name,exists(select 1 from cmepms.payment p where p.order_id=o.id and p.payment_status='PAID'),o.tax_amount,o.shipping_method_name,o.transfer_last_four,o.transfer_reported_at,o.tracking_number,o.shipped_at from cmepms.orders o join cmepms.customer c on c.id=o.customer_id where o.id=@id and (@admin or (c.customer_no=@member and lower(c.email)=lower(@email)))", Connection);
+        await using var cmd = new NpgsqlCommand("select o.order_no,o.stat,o.subtotal,o.shipping_fee,o.discount_amount,o.total_amount,o.recipient_name,o.recipient_phone,o.shipping_address,o.ordered_at,c.customer_no,c.customer_name,exists(select 1 from cmepms.payment p where p.order_id=o.id and p.payment_status='PAID'),o.tax_amount,o.shipping_method_name,o.transfer_last_four,o.transfer_reported_at,o.tracking_number,o.shipped_at,o.coupon_code from cmepms.orders o join cmepms.customer c on c.id=o.customer_id where o.id=@id and (@admin or (c.customer_no=@member and lower(c.email)=lower(@email)))", Connection);
         cmd.Parameters.AddWithValue("id", id); cmd.Parameters.AddWithValue("admin", admin); cmd.Parameters.AddWithValue("member", member.UserNo); cmd.Parameters.AddWithValue("email", member.UserEmail);
         object header;
-        await using (var r = await cmd.ExecuteReaderAsync(ct)) { if (!await r.ReadAsync(ct)) return NotFound(); header = new { id, orderNo = r.GetString(0), subtotal = r.GetDecimal(2), shipping = r.GetDecimal(3), discount = r.GetDecimal(4), total = r.GetDecimal(5), recipientName = r.GetString(6), recipientPhone = r.GetString(7), shippingAddress = r.GetString(8), orderedAt = r.GetDateTime(9), customerNo = r.GetString(10), customerName = r.GetString(11), isPaid = r.GetBoolean(12), taxAmount = r.GetDecimal(13), shippingMethodName = r.IsDBNull(14) ? null : r.GetString(14), transferLastFour = r.IsDBNull(15) ? null : r.GetString(15), transferReportedAt = r.IsDBNull(16) ? (DateTime?)null : r.GetDateTime(16), trackingNumber = r.IsDBNull(17) ? null : r.GetString(17), shippedAt = r.IsDBNull(18) ? (DateTime?)null : r.GetDateTime(18), stat = r.IsDBNull(1) ? null : r.GetString(1) }; }
+        await using (var r = await cmd.ExecuteReaderAsync(ct)) { if (!await r.ReadAsync(ct)) return NotFound(); header = new { id, orderNo = r.GetString(0), subtotal = r.GetDecimal(2), shipping = r.GetDecimal(3), discount = r.GetDecimal(4), total = r.GetDecimal(5), recipientName = r.GetString(6), recipientPhone = r.GetString(7), shippingAddress = r.GetString(8), orderedAt = r.GetDateTime(9), customerNo = r.GetString(10), customerName = r.GetString(11), isPaid = r.GetBoolean(12), taxAmount = r.GetDecimal(13), shippingMethodName = r.IsDBNull(14) ? null : r.GetString(14), transferLastFour = r.IsDBNull(15) ? null : r.GetString(15), transferReportedAt = r.IsDBNull(16) ? (DateTime?)null : r.GetDateTime(16), trackingNumber = r.IsDBNull(17) ? null : r.GetString(17), shippedAt = r.IsDBNull(18) ? (DateTime?)null : r.GetDateTime(18), couponCode = r.IsDBNull(19) ? null : r.GetString(19), stat = r.IsDBNull(1) ? null : r.GetString(1) }; }
         await using var lines = new NpgsqlCommand("select i.id,i.product_name,i.sku_name,i.sku_no,i.unit_price,i.quantity,i.line_amount,i.tax_name,i.tax_rate_percent,i.price_includes_tax,i.tax_amount,i.units_per_sale,coalesce(i.image_key,s.image_key,(select object_key from cmepms.product_image where product_id=s.product_id order by is_main desc,sort_order,id limit 1)) from cmepms.order_item i left join cmepms.product_sku s on s.id=i.sku_id where i.order_id=@id order by i.id", Connection); lines.Parameters.AddWithValue("id", id);
         await using var reader = await lines.ExecuteReaderAsync(ct); var items = new List<object>(); while (await reader.ReadAsync(ct)) items.Add(new { id = reader.GetInt64(0), productName = reader.GetString(1), skuName = reader.GetString(2), skuNo = reader.GetString(3), unitPrice = reader.GetDecimal(4), quantity = reader.GetInt32(5), amount = reader.GetDecimal(6), taxName = reader.IsDBNull(7) ? null : reader.GetString(7), taxRate = reader.IsDBNull(8) ? (decimal?)null : reader.GetDecimal(8), priceIncludesTax = reader.IsDBNull(9) ? (bool?)null : reader.GetBoolean(9), taxAmount = reader.IsDBNull(10) ? (decimal?)null : reader.GetDecimal(10), unitsPerSale = reader.GetInt32(11), imageUrl = reader.IsDBNull(12) ? null : imageService.ResolveUrl(reader.GetString(12)) });
         return Ok(new { order = header, items });
@@ -248,6 +276,7 @@ public sealed class OrdersController(AppDbContext db, InventoryNotifications inv
         // 2026-11-27：未付款訂單尚未扣庫存，取消時不回補。
         // 2026-11-27：取消訂單時同步標記 ZZ，並保留原付款紀錄。
         await using var update = new NpgsqlCommand("update cmepms.orders set stat='ZZ',upd_date=now() where id=@id", Connection, tx); update.Parameters.AddWithValue("id", id); await update.ExecuteNonQueryAsync(ct);
+        await using var usage = new NpgsqlCommand("delete from cmepms.monthly_coupon_usage where order_id=@id", Connection, tx); usage.Parameters.AddWithValue("id", id); await usage.ExecuteNonQueryAsync(ct);
         await tx.CommitAsync(ct); return NoContent();
     }
 

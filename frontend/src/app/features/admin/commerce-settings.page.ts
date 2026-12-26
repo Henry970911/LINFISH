@@ -5,6 +5,7 @@ import { firstValueFrom } from 'rxjs';
 import { environment } from '../../../environments/environment';
 interface Tax {id:number;name:string;ratePercent:number;priceIncludesTax:boolean;allowMixed:boolean;isActive:boolean}
 interface Shipping {id:number;name:string;temperatureZone:string;baseFee:number;freeThreshold:number|null;isActive:boolean}
+interface Coupon {code:string;payPercent:number;validMonth:string;isActive:boolean}
 @Component({selector:'app-commerce-settings',standalone:true,imports:[FormsModule],template:`
 <div class="admin-page-head settings-page-head"><div><h1>稅別與物流設定</h1></div></div>
 @if(message()){<p role="status">{{message()}}</p>}
@@ -21,12 +22,20 @@ interface Shipping {id:number;name:string;temperatureZone:string;baseFee:number;
 <label>物流名稱<input name="name" [(ngModel)]="ship.name" maxlength="100" required /></label><label>配送溫層<select name="zone" [(ngModel)]="ship.temperatureZone"><option value="AMBIENT">常溫</option><option value="CHILLED">冷藏</option><option value="FROZEN">冷凍</option></select></label>
 <label>運費<input name="fee" [(ngModel)]="ship.baseFee" type="number" min="0" step="0.01" required /></label><label>免運門檻（留空為不提供免運）<input name="threshold" [(ngModel)]="ship.freeThreshold" type="number" min="0" step="0.01" /></label>
 <div class="setting-check"><span>啟用物流</span><button type="button" class="setting-switch" [class.is-enabled]="ship.isActive" role="switch" [attr.aria-checked]="ship.isActive" aria-label="啟用物流" [disabled]="busy()" (click)="ship.isActive = !ship.isActive"><span>{{ship.isActive?'啟用':'不啟用'}}</span><i aria-hidden="true"></i></button></div></div><div class="editor-actions"><button class="admin-primary-btn" [disabled]="busy() || shipForm.invalid">{{shipId?'儲存變更':'新增物流'}}</button><button type="button" class="admin-secondary-btn" [disabled]="busy()" (click)="resetShipping()">取消</button></div></form></dialog>}</section>
+<section class="settings-section"><div class="settings-heading"><div><span class="settings-kicker">MONTHLY OFFER</span><h2>每月優惠碼</h2><p>優惠碼產生後立即生效，使用至當月月底，每位會員每月限用一次。</p></div></div>
+<div class="settings-grid"><article class="setting-card">
+@if(coupon();as c){<div class="setting-card__top"><h3>{{c.isActive ? '本月優惠碼' : '上次優惠碼（已過期）'}}</h3></div><div class="setting-value">{{c.code}}</div><div class="setting-tags"><span>{{c.payPercent / 10}} 折</span><span>{{c.validMonth}}</span></div>}@else {<p class="settings-empty">尚未設定優惠碼。</p>}
+<form (ngSubmit)="generateCoupon()" #couponForm="ngForm" class="coupon-form"><label>折數（例如 9 折）<input name="discount" type="number" min="0.01" max="9.99" step="0.01" [(ngModel)]="couponDiscount" required /></label><button type="submit" class="admin-primary-btn" [disabled]="busy() || couponForm.invalid">產生並啟用優惠碼</button></form>
+<p class="settings-empty">產生新碼後，舊碼立即失效；使用次數不會重置。</p></article></div></section>
 `,styleUrl: '../../css/admin/commerce-settings.page.scss'})
 export class CommerceSettingsPageComponent {
  private http=inject(HttpClient);private base=`${environment.apiBaseUrl}/admin/settings`;taxes=signal<Tax[]>([]);shipping=signal<Shipping[]>([]);message=signal('');busy=signal(false);taxId:number|null=null;shipId:number|null=null;
+ coupon=signal<Coupon|null>(null);couponDiscount:number|null=9;
  taxEditorOpen=false;shipEditorOpen=false;
  tax={name:'',ratePercent:0,priceIncludesTax:true,allowMixed:true,isActive:true};ship:{name:string;temperatureZone:string;baseFee:number;freeThreshold:number|null;isActive:boolean}={name:'',temperatureZone:'AMBIENT',baseFee:0,freeThreshold:null,isActive:true};
- constructor(){void this.load();}async load(){try{const [t,s]=await Promise.all([firstValueFrom(this.http.get<Tax[]>(`${this.base}/taxes`)),firstValueFrom(this.http.get<Shipping[]>(`${this.base}/shipping`))]);this.taxes.set(t);this.shipping.set(s);}catch(e){this.fail(e);}}
+ constructor(){void this.load();void this.loadCoupon();}async load(){try{const [t,s]=await Promise.all([firstValueFrom(this.http.get<Tax[]>(`${this.base}/taxes`)),firstValueFrom(this.http.get<Shipping[]>(`${this.base}/shipping`))]);this.taxes.set(t);this.shipping.set(s);}catch(e){this.fail(e);}}
+ async loadCoupon(){try{this.coupon.set(await firstValueFrom(this.http.get<Coupon|null>(`${this.base}/coupon`)));}catch(e){this.fail(e);}}
+ async generateCoupon(){if(this.busy() || this.couponDiscount===null || !Number.isFinite(this.couponDiscount) || this.couponDiscount<=0 || this.couponDiscount>=10)return;if(this.coupon()?.isActive && !window.confirm('產生新優惠碼後，現有優惠碼會立即失效。確定繼續？'))return;this.busy.set(true);this.message.set('');try{await firstValueFrom(this.http.post(`${this.base}/coupon`,{payPercent:Math.round(this.couponDiscount*1000)/100}));await this.loadCoupon();this.message.set('新優惠碼已啟用，舊碼已失效。');}catch(e){this.fail(e);}finally{this.busy.set(false);}}
  private revealEditor(id:string){this.message.set('');requestAnimationFrame(()=>{const dialog=document.getElementById(id) as HTMLDialogElement | null;if(dialog && !dialog.open)dialog.showModal();});}
  newTax(){this.resetTax();this.taxEditorOpen=true;this.revealEditor('tax-editor');} editTax(t:Tax){this.taxId=t.id;this.tax={name:t.name,ratePercent:t.ratePercent,priceIncludesTax:t.priceIncludesTax,allowMixed:t.allowMixed,isActive:t.isActive};this.taxEditorOpen=true;this.revealEditor('tax-editor');}resetTax(){this.taxEditorOpen=false;this.taxId=null;this.tax={name:'',ratePercent:0,priceIncludesTax:true,allowMixed:true,isActive:true};}
  newShipping(){this.resetShipping();this.shipEditorOpen=true;this.revealEditor('shipping-editor');} editShipping(s:Shipping){this.shipId=s.id;this.ship={name:s.name,temperatureZone:s.temperatureZone,baseFee:s.baseFee,freeThreshold:s.freeThreshold,isActive:s.isActive};this.shipEditorOpen=true;this.revealEditor('shipping-editor');}resetShipping(){this.shipEditorOpen=false;this.shipId=null;this.ship={name:'',temperatureZone:'AMBIENT',baseFee:0,freeThreshold:null,isActive:true};}

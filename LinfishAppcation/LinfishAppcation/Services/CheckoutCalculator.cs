@@ -6,12 +6,19 @@ namespace LinfishAppcation.Services;
 public sealed record CheckoutItem(long SkuId,int Quantity,decimal? ExpectedUnitPrice);
 public sealed record CheckoutLine(long SkuId,long InventoryId,int UnitsPerSale,string ProductName,string SkuName,string SkuNo,int Quantity,decimal UnitPrice,long TaxId,string TaxName,decimal TaxRate,bool IncludesTax,bool AllowMixed,decimal TaxAmount,decimal AdditionalTax,string Zone,long[] ShippingIds);
 public sealed record DeliveryOption(long Id,string Name,string Zone,decimal Fee,decimal? FreeThreshold);
-public sealed record CheckoutQuote(List<CheckoutLine> Lines,List<DeliveryOption> Options,long SelectedShippingId,string ShippingName,decimal Subtotal,decimal TaxAmount,decimal AdditionalTax,decimal ShippingFee,decimal Total);
+public sealed record CheckoutQuote(List<CheckoutLine> Lines,List<DeliveryOption> Options,long SelectedShippingId,string ShippingName,decimal Subtotal,decimal TaxAmount,decimal AdditionalTax,decimal ShippingFee,decimal Total,decimal DiscountAmount,string? CouponCode);
 public sealed class CheckoutException(string message):Exception(message);
 
 public static class CheckoutCalculator
 {
- public static async Task<CheckoutQuote> Calculate(NpgsqlConnection connection,NpgsqlTransaction? tx,IReadOnlyList<CheckoutItem>? items,long? shippingId,bool lockRows,CancellationToken ct)
+ public static (decimal Discount,decimal Tax) CalculateDiscountedLine(decimal amount,decimal payPercent,decimal rate,bool includesTax)
+ {
+  var discount=decimal.Round(amount*(100m-payPercent)/100m,2,MidpointRounding.AwayFromZero);
+  var discounted=amount-discount;
+  var tax=decimal.Round(includesTax ? discounted*rate/(100m+rate) : discounted*rate/100m,0,MidpointRounding.AwayFromZero);
+  return (discount,tax);
+ }
+ public static async Task<CheckoutQuote> Calculate(NpgsqlConnection connection,NpgsqlTransaction? tx,IReadOnlyList<CheckoutItem>? items,long? shippingId,bool lockRows,CancellationToken ct,Guid? memberId=null,string? couponCode=null)
  {
   if(items is null || items.Count is <1 or >100 || items.Any(x=>x.SkuId<=0 || x.Quantity is <1 or >10000) || items.Select(x=>x.SkuId).Distinct().Count()!=items.Count)throw new CheckoutException("請檢查商品與購買數量。");
   if(lockRows){
@@ -47,9 +54,28 @@ public static class CheckoutCalculator
   if(options.Count==0)throw new CheckoutException("商品沒有共同可用的物流，請分開下單或聯絡管理員。");
   var selected=shippingId.HasValue?options.FirstOrDefault(x=>x.Id==shippingId.Value):options[0];
   if(selected is null)throw new CheckoutException("選擇的物流已不可用，請重新選擇。");
-  var subtotal=lines.Sum(x=>x.UnitPrice*x.Quantity);var taxTotal=lines.Sum(x=>x.TaxAmount);var additional=lines.Sum(x=>x.AdditionalTax);
-  var fee=selected.FreeThreshold.HasValue && subtotal>=selected.FreeThreshold.Value?0:selected.Fee;var total=subtotal+additional+fee;
+  var subtotal=lines.Sum(x=>x.UnitPrice*x.Quantity); var discount=0m; string? appliedCode=null;
+  if(!string.IsNullOrWhiteSpace(couponCode)){
+   appliedCode=couponCode.Trim().ToUpperInvariant();
+   if(memberId is null || !System.Text.RegularExpressions.Regex.IsMatch(appliedCode,@"^[A-Z0-9]{6}$"))throw new CheckoutException("優惠碼格式無效。");
+   await using var coupon=new NpgsqlCommand("select pay_percent,valid_month from cmepms.monthly_coupon where singleton and code=@code and valid_month=date_trunc('month',now() at time zone 'Asia/Taipei')::date"+(lockRows?" for share":""),connection,tx);
+   coupon.Parameters.AddWithValue("code",appliedCode);
+   decimal payPercent;DateTime validMonth;
+   await using(var reader=await coupon.ExecuteReaderAsync(ct)){if(!await reader.ReadAsync(ct))throw new CheckoutException("優惠碼無效或已過期。");payPercent=reader.GetDecimal(0);validMonth=reader.GetDateTime(1);}
+   await using(var used=new NpgsqlCommand("select exists(select 1 from cmepms.monthly_coupon_usage where member_id=@member and valid_month=@month)",connection,tx)){
+    used.Parameters.AddWithValue("member",memberId.Value);used.Parameters.AddWithValue("month",NpgsqlTypes.NpgsqlDbType.Date,validMonth);
+    if((bool)(await used.ExecuteScalarAsync(ct))!)throw new CheckoutException("本月已使用過優惠碼。");
+   }
+   for(var i=0;i<lines.Count;i++){
+    var line=lines[i];var amount=line.UnitPrice*line.Quantity;
+    var (lineDiscount,lineTax)=CalculateDiscountedLine(amount,payPercent,line.TaxRate,line.IncludesTax);
+    discount+=lineDiscount;
+    lines[i]=line with {TaxAmount=lineTax,AdditionalTax=line.IncludesTax?0:lineTax};
+   }
+  }
+  var taxTotal=lines.Sum(x=>x.TaxAmount);var additional=lines.Sum(x=>x.AdditionalTax);
+  var fee=selected.FreeThreshold.HasValue && subtotal-discount>=selected.FreeThreshold.Value?0:selected.Fee;var total=subtotal-discount+additional+fee;
   if(total>9999999999.99m || subtotal>9999999999.99m || taxTotal>9999999999.99m)throw new CheckoutException("訂單金額超出範圍。");
-  return new(lines,options,selected.Id,selected.Name,subtotal,taxTotal,additional,fee,total);
+  return new(lines,options,selected.Id,selected.Name,subtotal,taxTotal,additional,fee,total,discount,appliedCode);
  }
 }

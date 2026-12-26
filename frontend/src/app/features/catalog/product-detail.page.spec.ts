@@ -29,7 +29,7 @@ describe('商品規格顯示', () => {
   });
   it('加入購物車時優先使用所選規格圖片，沒有時使用商品主圖', () => {
     const page = Object.create(ProductDetailPageComponent.prototype) as ProductDetailPageComponent;
-    const addToCart = vi.fn();
+    const addToCart = vi.fn().mockResolvedValue(true);
     const product = { image: 'main.jpg', skus: [{ id: 1, price: 10, stockQty: 5, skuName: 'A', imageKey: 'sku.jpg' }, { id: 2, price: 10, stockQty: 5, skuName: 'B', imageKey: null }] };
     Object.assign(page, { product: () => product, skuId: 1, quantity: 1, store: { addToCart }, message: { set: vi.fn() } });
     page.add();
