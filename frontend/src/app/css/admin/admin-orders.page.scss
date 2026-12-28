@@ -64,7 +64,7 @@
 @media (max-width: 700px) { :host { margin-top: -5px; } }
 
 /* 2026-11-27：訂單明細與售後操作顯示在可捲動的網站內對話框。 */
-.order-dialog { width: min(780px, calc(100vw - 32px)); max-height: min(85vh, 900px); padding: 0; border: 1px solid #dbe6df; border-radius: 16px; color: #19372f; background: #fff; overflow: hidden; }
+.order-dialog { padding: 0; border: 1px solid #dbe6df; border-radius: 16px; color: #19372f; background: #fff; overflow: hidden; }
 .order-dialog::backdrop { background: #17231eb3; }
 .order-dialog[open] { display: flex; flex-direction: column; }
 .order-dialog__header { display: flex; justify-content: space-between; align-items: start; gap: 20px; padding: 22px 26px; border-bottom: 1px solid #e3ebe7; }
@@ -80,7 +80,7 @@
 @media (max-width: 600px) { .order-dialog__header, .order-dialog__body { padding: 16px; } .order-dialog__footer { padding: 12px 16px; } }
 
 /* 2026-11-27：放大訂單對話框、內容及操作文字，改善閱讀。 */
-.order-dialog { width: min(1050px, calc(100vw - 32px)); max-height: min(90vh, 1000px); }
+.order-dialog { max-height: min(90vh, 1000px); }
 .order-dialog__header h2 { font-size: 24px; }
 .order-dialog__body .editor-card { gap: 14px; padding: 22px; }
 .order-dialog__body .editor-card h2 { font-size: 19px; }
