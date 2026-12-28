@@ -1,0 +1,108 @@
+.account-error {
+  color: #9a3026;
+}
+/* 與水族小教室的標題區保持一致；內容較高時仍可自然撐開。 */
+.account-hero { min-height: 280px; display: flex; align-items: center; padding: 20px 0; }
+@media (max-width: 600px) { .account-hero { min-height: 220px; padding: 30px 0; } }
+.member-progress { margin-top: 19px; padding-top: 16px; border-top: 1px solid rgba(16, 72, 74, .14); }
+.member-progress__heading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.member-card .member-progress__heading span { font-size: 11px; }
+.member-progress__heading strong { font-size: 15px; }
+.member-progress__track { height: 7px; overflow: hidden; margin-top: 10px; border-radius: 999px; background: rgba(255, 255, 255, .7); }
+.member-progress__fill { height: 100%; border-radius: inherit; background: #dd715c; }
+.member-card .member-progress p { margin: 9px 0 4px; color: var(--ink); font-size: 11px; line-height: 1.5; }
+.member-card .member-progress small { color: #586d68; font-size: 10px; letter-spacing: 0; line-height: 1.5; }
+.member-progress button { padding: 0; border: 0; color: #94513f; background: transparent; font: inherit; text-decoration: underline; cursor: pointer; }
+.profile-actions { margin-top: 22px; }
+.profile-success { color: #167347; margin-top: 16px; }
+.profile-form .account-error { margin-top: 16px; }
+
+.account-sidebar nav a {
+  font-size: 13px;
+}
+
+.account-sidebar nav button {
+  width: 100%;
+  padding: 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+input[readonly] {
+  background: #f6f4ef;
+  cursor: default;
+}
+/* 訂單表格在窄螢幕可橫向捲動，避免截斷訂單編號。 */
+.order-table-wrap {
+  overflow-x: auto;
+}
+.order-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 13px;
+}
+.order-table th,
+.order-table td {
+  padding: 16px 12px;
+  border-bottom: 1px solid #e3e9e6;
+  white-space: nowrap;
+}
+.order-table th {
+  color: #82918c;
+  font-size: 11px;
+  font-weight: 600;
+}
+.order-table td:first-child {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-width: 180px;
+}
+.order-table a,
+.panel-head > a {
+  color: var(--deep);
+  font-weight: 700;
+}
+.order-table td:last-child,
+.recent-orders .order-table th:last-child {
+  text-align: right;
+}
+.order-status {
+  display: inline-block;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: #fbe5dc;
+  color: #9b5a49;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.order-status.is-cancelled {
+  background: #eef1ef;
+  color: #6d7873;
+}
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.favorites-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 18px; }
+.favorite-unavailable { overflow: hidden; border: 1px solid #dfe6e2; border-radius: 18px; background: #fff; }
+.favorite-unavailable__image { height: 200px; display: grid; place-items: center; background: #edf3ef; color: #8ca69d; font-size: 36px; }
+.favorite-unavailable__image img { width: 100%; height: 100%; object-fit: cover; opacity: .65; }
+.favorite-unavailable > div:last-child { padding: 16px; }
+.favorite-unavailable p { margin: 8px 0; color: #8a6259; }
+.favorite-unavailable button { padding: 0; border: 0; background: transparent; color: #9f3939; text-decoration: underline; cursor: pointer; }

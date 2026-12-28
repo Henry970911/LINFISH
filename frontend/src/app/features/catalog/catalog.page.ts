@@ -9,16 +9,13 @@ import { ProductCardComponent } from '../../shared/components/product-card.compo
   standalone: true,
   imports: [ProductCardComponent, RouterLink],
   template: `
-    <section class="page-hero page-hero--catalog">
+    <section class="page-hero page-hero--catalog" [class.page-hero--new]="newOnly() || featuredOnly()">
       <div class="container">
         <div>
           <span class="eyebrow">ONLINE SHOP</span>
           <h1>{{ pageTitle() }}</h1>
           <p>{{ pageDescription() }}</p>
         </div>
-        <span class="page-hero__number">{{
-          filteredProducts().length.toString().padStart(2, '0')
-        }}</span>
       </div>
     </section>
 
@@ -27,12 +24,21 @@ import { ProductCardComponent } from '../../shared/components/product-card.compo
         <nav class="catalog-filter-panel" aria-label="商品分類">
           <button
             class="all-products-filter"
-            [class.active]="selectedGroup() === null"
+            [class.active]="selectedGroup() === null && !newOnly() && !featuredOnly()"
             type="button"
             (click)="selectAllProducts()"
           >
             <span>全部商品</span>
-            <small>{{ store.products().length }}</small>
+            @if (!newOnly() && !featuredOnly()) {<small>{{ totalProducts() }}</small>}
+          </button>
+
+          <button
+            class="all-products-filter"
+            [class.active]="newOnly()"
+            type="button"
+            (click)="selectSaleProducts()"
+          >
+            <span>特價專區</span>
           </button>
 
           @for (group of store.catalogFilterGroups(); track group.slug) {
@@ -62,7 +68,7 @@ import { ProductCardComponent } from '../../shared/components/product-card.compo
                     (click)="selectSubcategory(group.slug, 'all')"
                   >
                     <span class="filter-check"></span>
-                    <span>全部 ({{ group.itemCount }})</span>
+                    <span>全部 @if (!newOnly() && !featuredOnly()) {({{ group.itemCount }})}</span>
                   </button>
 
                   @for (option of group.options; track option.slug) {
@@ -75,7 +81,7 @@ import { ProductCardComponent } from '../../shared/components/product-card.compo
                       (click)="selectSubcategory(group.slug, option.slug)"
                     >
                       <span class="filter-check"></span>
-                      <span>{{ option.name }} ({{ option.itemCount }})</span>
+                      <span>{{ option.name }} @if (!newOnly() && !featuredOnly()) {({{ option.itemCount }})}</span>
                     </button>
                   }
                 </div>
@@ -95,27 +101,37 @@ import { ProductCardComponent } from '../../shared/components/product-card.compo
       <section class="catalog-main">
         <div class="catalog-toolbar">
           <p>
-            顯示 <b>{{ filteredProducts().length }}</b> 件商品
+            已顯示 <b>{{ filteredProducts().length }}</b> 件商品
             @if (keyword()) {
               · 搜尋「{{ keyword() }}」
             }
           </p>
           <label
-            >排序<select>
-              <option>最新上架</option>
-              <option>熱門程度</option>
-              <option>價格低至高</option>
-              <option>價格高至低</option>
+            >排序<select [value]="store.catalogSort()" (change)="store.setCatalogSort($any($event.target).value)">
+              <option value="newest">最新上架</option>
+              <!-- 熱門程度排序尚未實作，暫時隱藏，待排序依據確認後再啟用。
+              <option disabled>熱門程度（尚未開放）</option> -->
+              <option value="price_asc">價格低至高</option>
+              <option value="price_desc">價格高至低</option>
             </select></label
           >
         </div>
 
-        @if (filteredProducts().length) {
+        @if (store.loading()) {
+          <p>商品資料載入中…</p>
+        } @else if (filteredProducts().length) {
           <div class="product-grid product-grid--catalog">
             @for (product of filteredProducts(); track product.id) {
               <app-product-card [product]="product" />
             }
           </div>
+          <nav class="catalog-pagination" aria-label="商品列表分頁">
+            <button type="button" (click)="store.goToCatalogPage(store.catalogPage() - 1)" [disabled]="store.catalogPage() === 1">← 上一頁</button>
+            <span aria-live="polite">第 {{ store.catalogPage() }} / {{ store.catalogPageCount }} 頁</span>
+            <button type="button" (click)="store.goToCatalogPage(store.catalogPage() + 1)" [disabled]="!store.hasMore()">下一頁 →</button>
+          </nav>
+        } @else if (store.catalogError()) {
+          <div class="empty-state"><p role="alert">{{ store.catalogError() }}</p><button class="btn btn--dark" type="button" (click)="store.loadCatalog()">重新載入</button></div>
         } @else {
           <div class="empty-state">
             <span>⌕</span>
@@ -127,6 +143,14 @@ import { ProductCardComponent } from '../../shared/components/product-card.compo
       </section>
     </div>
   `,
+  styles: [`
+    .catalog-pagination { display: flex; align-items: center; justify-content: center; gap: 14px; margin: 30px 0; }
+    .catalog-pagination button { padding: 10px 16px; border: 1px solid #cbded4; border-radius: 10px; background: #f7fbf8; color: #245d49; font-weight: 600; cursor: pointer; }
+    .catalog-pagination button:not(:disabled):hover { background: #e8f5ed; }
+    .catalog-pagination button:disabled { opacity: .45; cursor: not-allowed; }
+    .catalog-pagination button:focus-visible { outline: 2px solid #28845c; outline-offset: 3px; }
+    .catalog-pagination span { color: #536e65; font-size: 13px; }
+  `],
 })
 export class CatalogPageComponent {
   readonly store = inject(StoreService);
@@ -139,6 +163,8 @@ export class CatalogPageComponent {
   readonly selectedSubcategory = signal('all');
   readonly keyword = signal('');
   readonly newOnly = signal(false);
+  readonly featuredOnly = signal(false);
+  readonly totalProducts = computed(() => this.store.counts().reduce((n, item) => n + item.count, 0));
 
   readonly filteredProducts = computed(() => {
     const term = this.keyword().toLowerCase();
@@ -153,13 +179,13 @@ export class CatalogPageComponent {
         `${product.name} ${product.scientificName ?? ''} ${product.description}`
           .toLowerCase()
           .includes(term);
-      const matchesView = !this.newOnly() || product.isNew;
-      return matchesGroup && matchesSubcategory && matchesKeyword && matchesView;
+      return matchesGroup && matchesSubcategory && matchesKeyword;
     });
   });
 
   readonly pageTitle = computed(() => {
-    if (this.newOnly()) return '本週新品';
+    if (this.newOnly()) return '特價專區';
+    if (this.featuredOnly()) return '熱門商品';
     const group = this.store
       .catalogFilterGroups()
       .find((item) => item.slug === this.selectedGroup());
@@ -171,6 +197,7 @@ export class CatalogPageComponent {
   });
 
   readonly pageDescription = computed(() => {
+    if (this.newOnly()) return '看看精選的魚隻、水族用品與飼料，找到適合你的商品。';
     const group = this.store
       .catalogFilterGroups()
       .find((item) => item.slug === this.selectedGroup());
@@ -188,6 +215,8 @@ export class CatalogPageComponent {
       this.expandedGroup.set(group);
       this.keyword.set(params.get('q') ?? '');
       this.newOnly.set(params.get('view') === 'new');
+      this.featuredOnly.set(params.get('view') === 'featured');
+      this.store.setCatalogFilter(group, group ? subcategory : 'all', params.get('q') ?? '', params.get('view') === 'new' ? 'sale' : params.get('view') === 'featured' ? 'featured' : null);
     });
   }
 
@@ -207,7 +236,15 @@ export class CatalogPageComponent {
   selectAllProducts(): void {
     this.router.navigate([], {
       relativeTo: this.route,
-      queryParams: { group: null, subcategory: null, category: null },
+      queryParams: { group: null, subcategory: null, category: null, view: null },
+      queryParamsHandling: 'merge',
+    });
+  }
+
+  selectSaleProducts(): void {
+    this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { group: null, subcategory: null, category: null, view: 'new' },
       queryParamsHandling: 'merge',
     });
   }
@@ -223,6 +260,7 @@ export class CatalogPageComponent {
         group: groupSlug,
         subcategory: subcategorySlug === 'all' ? null : subcategorySlug,
         category: null,
+        view: null,
       },
       queryParamsHandling: 'merge',
     });

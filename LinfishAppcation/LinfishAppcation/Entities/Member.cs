@@ -18,6 +18,8 @@ public sealed class Member
 
     public string MemberTier { get; set; } = "Regular";
 
+    public int? VipAutoYear { get; set; }
+
     public short Status { get; set; } = 1;
 
     public DateTime CreatedAt { get; set; }

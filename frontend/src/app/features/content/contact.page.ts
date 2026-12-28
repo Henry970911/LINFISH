@@ -13,12 +13,12 @@ import { FormsModule } from '@angular/forms';
         <p>選魚、設備、訂單或到貨狀況，都可以把目前的資訊告訴我們。</p>
         <div class="contact-method">
           <span>LINE</span>
-          <div><b>加入官方 LINE</b><small>&#64;linfish-demo</small></div>
-          <a href="#contact-form">開始對話 →</a>
+          <div><b>加入官方 LINE</b><small>線上客服與諮詢</small></div>
+          <a href="https://lin.ee/lXZexVN" target="_blank" rel="noopener noreferrer">開始對話 →</a>
         </div>
         <div class="contact-method">
           <span>MAIL</span>
-          <div><b>Email 客服</b><small>hello&#64;linfish.tw</small></div>
+          <div><b>Email 客服</b><small>yuxuanfish7559&#64;gmail.com</small></div>
         </div>
         <div class="service-hours">
           <b>營業時間</b>
@@ -30,7 +30,7 @@ import { FormsModule } from '@angular/forms';
         <div class="service-hours">
           <b>宅配時間</b>
           <span>
-            週一至週五（六日訂單順延到下週一配送）<br />
+            週一至週四（六日訂單順延到下週一配送）<br />
             颱風天、連假停止宅配服務
           </span>
         </div>
@@ -68,5 +68,10 @@ import { FormsModule } from '@angular/forms';
       </form>
     </div>
   </section>`,
+  styles: [`
+    .service-hours { display: grid; grid-template-columns: 6em minmax(0, 1fr); gap: 1rem; align-items: start; }
+    .contact-form label { min-width: 0; }
+    .contact-form textarea { resize: vertical; max-width: 100%; }
+  `],
 })
 export class ContactPageComponent {}

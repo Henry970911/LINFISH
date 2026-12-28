@@ -13,7 +13,7 @@ public sealed class AuthOptions
 
     public int AccessTokenMinutes { get; set; } = 15;
 
-    public int IdleTimeoutMinutes { get; set; } = 30;
+    public int IdleTimeoutMinutes { get; set; } = 60;
 
     public int AbsoluteTimeoutHours { get; set; } = 8;
 

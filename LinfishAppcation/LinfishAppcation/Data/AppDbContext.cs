@@ -8,6 +8,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<Member> Members => Set<Member>();
 
     public DbSet<AuthSession> AuthSessions => Set<AuthSession>();
+    public DbSet<LoginRecord> LoginRecords => Set<LoginRecord>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -30,6 +31,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         member.Property(x => x.PasswordHash).HasColumnName("usr_pass");
 
         member.Property(x => x.MemberTier).HasColumnName("mem_tier").HasMaxLength(20);
+        member.Property(x => x.VipAutoYear).HasColumnName("vip_auto_year");
 
         member.Property(x => x.Status).HasColumnName("stat");
 
@@ -42,6 +44,14 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         member.Property(x => x.DeleteRequestedAt).HasColumnName("delete_re");
 
         // Email 的大小寫不敏感唯一索引由 DatabaseInitializer 建立。
+
+        var login = modelBuilder.Entity<LoginRecord>();
+        login.ToTable("ogclogin", "cmbase");
+        login.HasKey(x => x.Id);
+        login.Property(x => x.Id).HasColumnName("id").ValueGeneratedOnAdd();
+        login.Property(x => x.UserNo).HasColumnName("usr_no").HasMaxLength(20);
+        login.Property(x => x.Email).HasColumnName("email").HasMaxLength(320);
+        login.Property(x => x.LoggedInAt).HasColumnName("login_date");
 
         var session = modelBuilder.Entity<AuthSession>();
 

@@ -44,3 +44,24 @@ test('returns a useful error when the upstream is unavailable', async () => {
     assert.equal(response.status, 502);
   } finally { globalThis.fetch = previous; }
 });
+
+test('blocks cross-origin state-changing requests before forwarding', async () => {
+  const previous = globalThis.fetch;
+  let calls = 0;
+  try {
+    globalThis.fetch = async () => { calls++; return new Response('ok'); };
+    for (const path of ['/api/auth/refresh', '/api/auth/logout', '/api/auth/login', '/api/orders']) {
+      const request = new Request(`https://linfish.pages.dev${path}`, {
+        method: 'POST', headers: { origin: 'https://attacker.example', cookie: 'linfish.refresh=example' },
+      });
+      const response = await onRequest({ request, env: { BACKEND_ORIGIN: 'https://example.onrender.com' } });
+      assert.equal(response.status, 403);
+    }
+    assert.equal(calls, 0);
+    const allowed = await onRequest({ request: new Request('https://linfish.pages.dev/api/auth/refresh', {
+      method: 'POST', headers: { origin: 'https://linfish.pages.dev' },
+    }), env: { BACKEND_ORIGIN: 'https://example.onrender.com' } });
+    assert.equal(allowed.status, 200);
+    assert.equal(calls, 1);
+  } finally { globalThis.fetch = previous; }
+});
