@@ -2,7 +2,7 @@ import { CurrencyPipe, DatePipe } from '@angular/common';
 import { Component, ElementRef, ViewChild, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { orderStatusName } from '../account/order-status';
-import { AfterSale, OrderDetail, OrderService, OrderStats, OrderSummary } from '../../core/services/order.service';
+import { AfterSale, isEzShipMethod, OrderDetail, OrderService, OrderStats, OrderSummary } from '../../core/services/order.service';
 
 // 2026-11-27：訂單明細顯示顧客回報的轉帳後四碼與時間，供人工核對。
 @Component({
@@ -93,19 +93,34 @@ import { AfterSale, OrderDetail, OrderService, OrderStats, OrderSummary } from '
 @if(d.order.isPaid && d.order.stat !== 'ZZ'){<section class="admin-card editor-card"><h2>新增售後／退款紀錄</h2><p>退款需由管理員實際處理；此處僅記錄，不會自動轉帳。</p><form (ngSubmit)="createAfterSale(d.order.id)"><label>原因<textarea name="reason" [(ngModel)]="afterReason" maxlength="2000" required></textarea></label><label>預計退款金額（可為 0）<input name="amount" type="number" min="0" step="0.01" [(ngModel)]="refundAmount" required /></label>@for(i of d.items;track i.id){<label>{{i.productName}} · {{i.skuName}}　售後實際數量（最多 {{i.quantity * i.unitsPerSale}}）<input type="number" min="0" [max]="i.quantity * i.unitsPerSale" step="1" [name]="'q'+i.id" [(ngModel)]="returnQuantities[i.id]" /></label>}<button class="admin-primary-btn" [disabled]="busy() || !afterReason.trim()">建立售後紀錄</button></form></section>}
 <section class="admin-card editor-card"><h2>售後紀錄</h2>@for(a of cases();track a.id){<div class="after-case"><p><b>{{caseLabel(a.status)}}</b> · {{a.reason}} · 退款 {{a.refundAmount | currency:'TWD':'NT$' : '1.0-2'}}</p><small>建立：{{a.createdBy}} {{a.createdAt | date:'yyyy/MM/dd HH:mm'}} @if(a.receivedAt){ · 收貨：{{a.receivedBy}} {{a.receivedAt | date:'yyyy/MM/dd HH:mm'}}} @if(a.refundedAt){ · 退款確認：{{a.refundedBy}} {{a.refundedAt | date:'yyyy/MM/dd HH:mm'}}}</small>@for(i of a.items;track i.id){<p>{{i.productName}} · {{i.skuName}} × {{i.quantity}} · {{i.restockedAt ? '已回補庫存' : '尚未回補'}} @if(d.order.stat !== 'ZZ' && !i.restockedAt && (a.status === 'RECEIVED' || a.status === 'REFUNDED')){<button type="button" [disabled]="busy()" (click)="restock(a.id,i.id,d.order.id)">回補庫存</button>}</p>}@if(a.status === 'OPEN' && a.items.length){<button type="button" [disabled]="busy()" (click)="caseStatus(a.id,'RECEIVED',d.order.id)">確認收到退貨</button>}@if(a.status === 'RECEIVED' || (a.status === 'OPEN' && !a.items.length)){<button type="button" [disabled]="busy()" (click)="caseStatus(a.id,'REFUNDED',d.order.id)">確認已人工退款</button>}@if(a.status !== 'CLOSED'){<button type="button" [disabled]="busy()" (click)="caseStatus(a.id,'CLOSED',d.order.id)">結案</button>}</div>}@empty{<p>尚無售後紀錄。</p>}</section>}
     @else {
+      @if(d.order.isPaid) {
       <section class="admin-card tracking-panel">
         <h3>黑貓託運單號</h3>
-        <p>請在包裹交給黑貓後輸入單號並確認出貨。</p>
-        @if(d.order.stat === 'DD' || d.order.stat === '30') {
-          <form (ngSubmit)="saveShipment(d.order.id)" #shipmentForm="ngForm">
-            <!-- 2026-11-27：將託運單號範例放入輸入框，移除下方提示。 -->
+        @if(isEzShipMethod(d.order.shippingMethodName)) { <p>此訂單使用超商取貨，請於下方登記 ezShip 編號。</p> }
+        @else if(d.order.stat === 'DD' || d.order.stat === '30') {
+          <p>請在包裹交給黑貓後輸入單號並確認出貨。</p>
+          <form (ngSubmit)="saveShipment(d.order.id, 'blackcat')" #shipmentForm="ngForm">
             <label for="trackingNumber">託運單號</label>
             <input id="trackingNumber" name="trackingNumber" [(ngModel)]="trackingNumber" type="text" inputmode="numeric" maxlength="20" required placeholder="範例 : 1350-7921-3444" />
             @if(d.order.shippedAt){<p>首次出貨時間：{{d.order.shippedAt | date:'yyyy/MM/dd HH:mm'}}</p>}
             <button type="submit" class="admin-primary-btn" [disabled]="busy() || shipmentForm.invalid">{{d.order.stat === '30' ? '儲存單號' : '確認出貨'}}</button>
           </form>
-        } @else if(d.order.stat === '40') { <p>訂單已完成，託運單號：{{d.order.trackingNumber || '未提供'}}。</p> } @else { <p>請先確認收到款項，才能登記託運單號及出貨。</p> }
+        } @else if(d.order.stat === '40') { <p>訂單已完成，託運單號：{{d.order.trackingNumber || '未提供'}}。</p> }
       </section>
+      <section class="admin-card tracking-panel">
+        <h3>ezShip 店到店編號</h3>
+        @if(!isEzShipMethod(d.order.shippingMethodName)) { <p>此訂單的配送方式不適用 ezShip 店到店編號。</p> }
+        @else if(d.order.stat === 'DD' || d.order.stat === '30') {
+          <p>請先在 ezShip 建立寄件資料，包裹交寄後輸入店到店編號並確認出貨。</p>
+          <form (ngSubmit)="saveShipment(d.order.id, 'ezship')" #ezshipForm="ngForm">
+            <label for="ezshipNumber">店到店編號</label>
+            <input id="ezshipNumber" name="ezshipNumber" [(ngModel)]="ezshipNumber" type="text" inputmode="numeric" maxlength="9" required placeholder="請輸入店到店編號" />
+            @if(d.order.shippedAt){<p>首次出貨時間：{{d.order.shippedAt | date:'yyyy/MM/dd HH:mm'}}</p>}
+            <button type="submit" class="admin-primary-btn" [disabled]="busy() || ezshipForm.invalid">{{d.order.stat === '30' ? '儲存編號' : '確認出貨'}}</button>
+          </form>
+        } @else if(d.order.stat === '40') { <p>訂單已完成，店到店編號：{{d.order.trackingNumber || '未提供'}}。</p> }
+      </section>
+      } @else { <p>請先確認收到款項，才能登記物流單號及出貨。</p> }
     }
 }
     @if(!detail() && !message()){<p role="status">讀取訂單資料中…</p>}
@@ -123,6 +138,7 @@ import { AfterSale, OrderDetail, OrderService, OrderStats, OrderSummary } from '
 export class AdminOrdersPageComponent {
     // 2026-11-27：後台列表及明細顯示 stat 對應的付款狀態。
     readonly statusName = orderStatusName;
+    readonly isEzShipMethod = isEzShipMethod;
     private service = inject(OrderService); orders = signal<OrderSummary[]>([]); stats = signal<OrderStats | null>(null); detail = signal<OrderDetail | null>(null); cases = signal<AfterSale[]>([]); message = signal(''); busy = signal(false); afterReason = ''; refundAmount = 0; returnQuantities: Record<number, number> = {};
     readonly completedOrders = computed(() => this.orders().filter(order => order.stat === '40').length);
     readonly processingOrders = computed(() => this.orders().filter(order => ['10', '20', 'DD', '30'].includes(order.stat ?? '')).length);
@@ -131,19 +147,30 @@ export class AdminOrdersPageComponent {
     @ViewChild('orderDialog') private orderDialog!: ElementRef<HTMLDialogElement>;
     readonly detailTab = signal<'detail' | 'tracking'>('detail');
     trackingNumber = '';
+    ezshipNumber = '';
     @ViewChild('actionDialog') private actionDialog!: ElementRef<HTMLDialogElement>;
     readonly confirmationText = signal('');
     private askConfirm(message: string): Promise<boolean> { const dialog = this.actionDialog.nativeElement; this.confirmationText.set(message); return new Promise(resolve => { dialog.addEventListener('close', () => resolve(dialog.returnValue === 'confirm'), { once: true }); dialog.returnValue = ''; dialog.showModal(); }); }
     private detailGeneration = 0;
-    openOrder(id: number, dialog: HTMLDialogElement) { this.detailTab.set('detail'); this.trackingNumber = ''; this.detail.set(null); this.cases.set([]); this.message.set(''); dialog.showModal(); void this.show(id); }
+    openOrder(id: number, dialog: HTMLDialogElement) { this.detailTab.set('detail'); this.trackingNumber = ''; this.ezshipNumber = ''; this.detail.set(null); this.cases.set([]); this.message.set(''); dialog.showModal(); void this.show(id); }
     closeOrder() { this.detailGeneration++; this.detail.set(null); this.cases.set([]); this.message.set(''); }
     constructor() { void this.load(); } async load() { try { const [orders, stats] = await Promise.all([this.service.admin(), this.service.stats()]); this.orders.set(orders); this.stats.set(stats); } catch { this.message.set('訂單讀取失敗。'); } }
-    async show(id: number) { const generation = ++this.detailGeneration; try { const [detail, cases] = await Promise.all([this.service.detail(id), this.service.afterSales(id)]); if (generation !== this.detailGeneration) return; if (this.detail()?.order.id !== id) { this.returnQuantities = {}; this.afterReason = ''; this.refundAmount = 0; } this.detail.set(detail); this.trackingNumber = detail.order.trackingNumber ?? ''; this.cases.set(cases); } catch { if (generation === this.detailGeneration) this.message.set('訂單明細或售後紀錄讀取失敗。'); } }
+    async show(id: number) { const generation = ++this.detailGeneration; try { const [detail, cases] = await Promise.all([this.service.detail(id), this.service.afterSales(id)]); if (generation !== this.detailGeneration) return; if (this.detail()?.order.id !== id) { this.returnQuantities = {}; this.afterReason = ''; this.refundAmount = 0; } this.detail.set(detail); this.trackingNumber = isEzShipMethod(detail.order.shippingMethodName) ? '' : detail.order.trackingNumber ?? ''; this.ezshipNumber = isEzShipMethod(detail.order.shippingMethodName) ? detail.order.trackingNumber ?? '' : ''; this.cases.set(cases); } catch { if (generation === this.detailGeneration) this.message.set('訂單明細或售後紀錄讀取失敗。'); } }
     async confirmPayment(id: number) { if (!await this.askConfirm('請先確認已實際收到全額款項。確認後系統將扣除訂購商品庫存。')) return; this.busy.set(true); try { await this.service.confirmPayment(id); /* 2026-11-27：付款成功後立即鎖定取消，避免重新讀取失敗時顯示舊按鈕。 */ this.detail.update(current => current && current.order.id === id ? { ...current, order: { ...current.order, stat: 'DD', isPaid: true } } : current); this.orderDialog.nativeElement.close(); await this.load(); this.message.set('已記錄人工付款確認。'); } catch (e) { this.message.set(this.errorText(e)); } finally { this.busy.set(false); } }
     // 2026-11-27：管理員確認包裹已送達後完成訂單。
     async completeOrder(id: number) { if (!await this.askConfirm('請確認包裹已送達收件人，確認後訂單將標記為已完成。')) return; this.busy.set(true); try { await this.service.complete(id); this.message.set('訂單已完成。'); await Promise.all([this.load(), this.show(id)]); } catch(e) { this.message.set(this.errorText(e)); } finally { this.busy.set(false); } }
     // 2026-11-27：儲存單號並確認出貨；失敗時保留輸入與現有狀態。
-    async saveShipment(id: number) { if (!/^[0-9 -]+$/.test(this.trackingNumber) || ![10, 12].includes(this.trackingNumber.replace(/[ -]/g, '').length)) { this.message.set('請輸入 10 碼或 12 碼數字的託運單號。'); return; } if (!await this.askConfirm('請確認包裹已交給黑貓，儲存後訂單狀態將顯示為已出貨。')) return; this.busy.set(true); try { await this.service.recordShipment(id, this.trackingNumber); this.message.set('託運單號已儲存，訂單已標記出貨。'); await Promise.all([this.load(), this.show(id)]); } catch(e) { this.message.set(this.errorText(e)); } finally { this.busy.set(false); } }
+    async saveShipment(id: number, carrier: 'blackcat' | 'ezship') {
+      const input = carrier === 'ezship' ? this.ezshipNumber.trim() : this.trackingNumber.trim();
+      const number = input.replace(/[ -]/g, '');
+      if (carrier === 'ezship' ? !/^[0-9]{8,9}$/.test(input) || /^0+$/.test(input) : !/^[0-9 -]+$/.test(input) || ![10, 12].includes(number.length)) {
+        this.message.set(carrier === 'ezship' ? '請輸入有效的 8 碼或 9 碼 ezShip 店到店編號。' : '請輸入 10 碼或 12 碼數字的託運單號。'); return;
+      }
+      const action = this.detail()?.order.stat === '30' ? '儲存編號' : '確認包裹已交寄，訂單狀態將顯示為已出貨';
+      if (!await this.askConfirm('請確認' + action + '。')) return;
+      this.busy.set(true); try { await this.service.recordShipment(id, input, carrier); this.message.set('物流編號已儲存。'); await Promise.all([this.load(), this.show(id)]); } catch(e) { this.message.set(this.errorText(e)); } finally { this.busy.set(false); }
+    }
+
     // 2026-11-27：核對失敗時退回待付款，由顧客重新提交資料。
     async rejectTransfer(id: number) { if (!await this.askConfirm('確認尚未核對到款項？訂單將退回待付款，顧客可重新提交資料。')) return; this.busy.set(true); try { await this.service.rejectTransfer(id); this.message.set('已退回待付款，原轉帳資料保留供核對。'); await Promise.all([this.load(), this.show(id)]); } catch (e) { this.message.set(this.errorText(e)); } finally { this.busy.set(false); } }
     // 2026-11-27：已付款訂單不能使用一般取消流程。

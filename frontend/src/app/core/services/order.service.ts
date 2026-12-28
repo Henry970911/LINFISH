@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { environment } from '../../../environments/environment';
+export function isEzShipMethod(name: string | null | undefined): boolean { return /全家|family\s*mart|萊爾富|hi[ -]?life/i.test(name ?? ''); }
 export interface OrderSummary { id: number; orderNo: string; total: number; orderedAt: string; customerNo: string; customerName: string; isPaid: boolean; stat: string | null }
 // 2026-11-27：訂單明細與 API 增加轉帳後四碼及提交時間。
 export interface OrderDetail { order: OrderSummary & { subtotal: number; shipping: number; discount: number; couponCode: string | null; recipientName: string; recipientPhone: string; shippingAddress: string; taxAmount: number; shippingMethodName: string | null; transferLastFour: string | null; transferReportedAt: string | null; trackingNumber: string | null; shippedAt: string | null }; items: { id: number; productName: string; skuName: string; skuNo: string; unitPrice: number; quantity: number; unitsPerSale: number; amount: number; taxName: string | null; taxRate: number | null; priceIncludesTax: boolean | null; taxAmount: number | null; imageUrl: string | null }[] }
@@ -18,7 +19,7 @@ export class OrderService {
     // 2026-11-27：管理員將核對失敗的訂單退回待付款。
     rejectTransfer(id: number) { return firstValueFrom(this.http.post<void>(`${this.base}/${id}/reject-transfer`, {})); }
     // 2026-11-27：管理員記錄黑貓單號並確認出貨。
-    recordShipment(id: number, trackingNumber: string) { return firstValueFrom(this.http.post<void>(this.base + '/' + id + '/shipment', { trackingNumber })); }
+    recordShipment(id: number, trackingNumber: string, carrier: 'blackcat' | 'ezship' = 'blackcat') { return firstValueFrom(this.http.post<void>(this.base + '/' + id + '/shipment', { trackingNumber, carrier })); }
     // 2026-11-27：顧客或管理員確認送達並完成訂單。
     complete(id: number) { return firstValueFrom(this.http.post<void>(this.base + '/' + id + '/complete', {})); }
     confirmPayment(id: number) { return firstValueFrom(this.http.post<void>(`${this.base}/${id}/confirm-payment`, {})); }

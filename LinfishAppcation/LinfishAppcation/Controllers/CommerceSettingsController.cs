@@ -15,6 +15,7 @@ public sealed class CommerceSettingsController(AppDbContext db):ControllerBase
  public sealed record ShippingInput(string? Name,string? TemperatureZone,decimal BaseFee,decimal? FreeThreshold,bool IsActive);
  public sealed record ActiveInput(bool? IsActive, bool? ExpectedActive);
  public sealed record CouponInput(decimal PayPercent);
+ public sealed record FixedCouponInput(decimal DiscountAmount);
 
  [HttpGet("coupon")]
  public async Task<IActionResult> Coupon(CancellationToken ct)
@@ -30,17 +31,51 @@ public sealed class CommerceSettingsController(AppDbContext db):ControllerBase
  public async Task<IActionResult> GenerateCoupon(CouponInput input,CancellationToken ct)
  {
   if(input.PayPercent is <= 0 or >= 100 || decimal.Round(input.PayPercent,2)!=input.PayPercent)return BadRequest(new{message="請輸入大於 0 且小於 100 的付款百分比（最多兩位小數）。"});
-  await Connection.OpenAsync(ct);
+  await Connection.OpenAsync(ct); await using var tx=await Connection.BeginTransactionAsync(ct);
+  await LockCoupons(tx,ct);
   const string alphabet="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  for(var attempt=0;attempt<10;attempt++){
+  for(var attempt=0;attempt<20;attempt++){
    var chars=new char[6];for(var i=0;i<chars.Length;i++)chars[i]=alphabet[RandomNumberGenerator.GetInt32(alphabet.Length)];
    if(!chars.Any(char.IsDigit) || !chars.Any(char.IsLetter))continue;
    var code=new string(chars);
-   await using var cmd=new NpgsqlCommand("insert into cmepms.monthly_coupon(singleton,code,pay_percent,valid_month,created_at) values(true,@code,@percent,date_trunc('month',now() at time zone 'Asia/Taipei')::date,now()) on conflict(singleton) do update set code=excluded.code,pay_percent=excluded.pay_percent,valid_month=excluded.valid_month,created_at=now() where cmepms.monthly_coupon.code<>excluded.code returning code",Connection);
+   await using var cmd=new NpgsqlCommand("insert into cmepms.monthly_coupon(singleton,code,pay_percent,valid_month,created_at) select true,@code,@percent,date_trunc('month',now() at time zone 'Asia/Taipei')::date,now() where not exists(select 1 from cmepms.monthly_fixed_coupon where code=@code) on conflict(singleton) do update set code=excluded.code,pay_percent=excluded.pay_percent,valid_month=excluded.valid_month,created_at=now() where cmepms.monthly_coupon.code<>excluded.code returning code",Connection,tx);
    cmd.Parameters.AddWithValue("code",code);cmd.Parameters.AddWithValue("percent",input.PayPercent);
-   if(await cmd.ExecuteScalarAsync(ct) is not null)return Ok(new{code});
+   if(await cmd.ExecuteScalarAsync(ct) is not null){await tx.CommitAsync(ct);return Ok(new{code});}
   }
   return Conflict(new{message="無法產生新的優惠碼，請再試一次。"});
+ }
+
+ [HttpGet("fixed-coupon")]
+ public async Task<IActionResult> FixedCoupon(CancellationToken ct)
+ {
+  await Connection.OpenAsync(ct);
+  await using var cmd=new NpgsqlCommand("select code,discount_amount,valid_month,valid_month=date_trunc('month',now() at time zone 'Asia/Taipei')::date from cmepms.monthly_fixed_coupon where singleton",Connection);
+  await using var r=await cmd.ExecuteReaderAsync(ct);
+  if(!await r.ReadAsync(ct))return Ok((object?)null);
+  return Ok(new {code=r.GetString(0),discountAmount=r.GetDecimal(1),validMonth=r.GetDateTime(2).ToString("yyyy-MM"),isActive=r.GetBoolean(3)});
+ }
+
+ [HttpPost("fixed-coupon")]
+ public async Task<IActionResult> GenerateFixedCoupon(FixedCouponInput input,CancellationToken ct)
+ {
+  if(input.DiscountAmount<=0 || input.DiscountAmount>9999999999.99m || decimal.Round(input.DiscountAmount,2)!=input.DiscountAmount)return BadRequest(new{message="請輸入大於 0 的折抵金額，最多兩位小數。"});
+  await Connection.OpenAsync(ct); await using var tx=await Connection.BeginTransactionAsync(ct);
+  await LockCoupons(tx,ct);
+  const string alphabet="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  for(var attempt=0;attempt<20;attempt++){
+   var chars=new char[6];for(var i=0;i<chars.Length;i++)chars[i]=alphabet[RandomNumberGenerator.GetInt32(alphabet.Length)];
+   if(!chars.Any(char.IsDigit) || !chars.Any(char.IsLetter))continue;
+   var code=new string(chars);
+   await using var cmd=new NpgsqlCommand("insert into cmepms.monthly_fixed_coupon(singleton,code,discount_amount,valid_month,created_at) select true,@code,@amount,date_trunc('month',now() at time zone 'Asia/Taipei')::date,now() where not exists(select 1 from cmepms.monthly_coupon where code=@code) on conflict(singleton) do update set code=excluded.code,discount_amount=excluded.discount_amount,valid_month=excluded.valid_month,created_at=now() where cmepms.monthly_fixed_coupon.code<>excluded.code returning code",Connection,tx);
+   cmd.Parameters.AddWithValue("code",code);cmd.Parameters.AddWithValue("amount",input.DiscountAmount);
+   if(await cmd.ExecuteScalarAsync(ct) is not null){await tx.CommitAsync(ct);return Ok(new{code});}
+  }
+  return Conflict(new{message="無法產生新的優惠碼，請再試一次。"});
+ }
+
+ private async Task LockCoupons(NpgsqlTransaction tx,CancellationToken ct)
+ {
+  await using var cmd=new NpgsqlCommand("select pg_advisory_xact_lock(1279677507)",Connection,tx);await cmd.ExecuteNonQueryAsync(ct);
  }
 
  [HttpPatch("taxes/{id:long}/active")]

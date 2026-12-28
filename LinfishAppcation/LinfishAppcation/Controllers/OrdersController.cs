@@ -15,7 +15,7 @@ namespace LinfishAppcation.Controllers;
 public sealed class OrdersController(AppDbContext db, InventoryNotifications inventoryNotifications, IConfiguration config, ProductImageService imageService, VipMembershipService vipMembership) : ControllerBase
 {
     private NpgsqlConnection Connection => (NpgsqlConnection)db.Database.GetDbConnection();
-    public sealed record OrderInput(string? RecipientName, string? RecipientPhone, string? ShippingAddress, List<CheckoutItem>? Items, long? ShippingMethodId, decimal? ExpectedTotal, string? StoreName, string? StoreId, string? StoreAddress, string? CouponCode);
+    public sealed record OrderInput(string? RecipientName, string? RecipientPhone, string? ShippingAddress, List<CheckoutItem>? Items, long? ShippingMethodId, decimal? ExpectedTotal, string? StoreName, string? StoreId, string? StoreAddress, string? CouponCode, string? StoreCategory);
     public sealed record QuoteInput(List<CheckoutItem>? Items, long? ShippingMethodId, string? CouponCode);
 
     // 2026-11-27：刪除未付款訂單及其商品明細；保留付款、售後及核對中的訂單。
@@ -35,6 +35,7 @@ public sealed class OrdersController(AppDbContext db, InventoryNotifications inv
         try
         {
             await using (var usage = new NpgsqlCommand("delete from cmepms.monthly_coupon_usage where order_id=@id", Connection, tx)) { usage.Parameters.AddWithValue("id", id); await usage.ExecuteNonQueryAsync(ct); }
+            await using (var usage = new NpgsqlCommand("delete from cmepms.monthly_fixed_coupon_usage where order_id=@id", Connection, tx)) { usage.Parameters.AddWithValue("id", id); await usage.ExecuteNonQueryAsync(ct); }
             await using (var items = new NpgsqlCommand("delete from cmepms.order_item where order_id=@id", Connection, tx)) { items.Parameters.AddWithValue("id", id); await items.ExecuteNonQueryAsync(ct); }
             await using (var order = new NpgsqlCommand("delete from cmepms.orders where id=@id", Connection, tx)) { order.Parameters.AddWithValue("id", id); await order.ExecuteNonQueryAsync(ct); }
             await tx.CommitAsync(ct);
@@ -77,15 +78,17 @@ public sealed class OrdersController(AppDbContext db, InventoryNotifications inv
             customer.Parameters.AddWithValue("no", member.UserNo); customer.Parameters.AddWithValue("name", member.UserName); customer.Parameters.AddWithValue("email", member.UserEmail); customer.Parameters.Add("phone", NpgsqlTypes.NpgsqlDbType.Varchar).Value = (object?)member.UserPhone ?? DBNull.Value;
             var customerValue = await customer.ExecuteScalarAsync(ct); if (customerValue is null) return Conflict(new { message = "會員資料無法對應，請聯絡管理員。" });
             var quote = await CheckoutCalculator.Calculate(Connection, tx, input.Items, input.ShippingMethodId, true, ct, userId, input.CouponCode);
-            // TODO(ezShip): 正式串接後驗證回傳通路與門市資料，改用物流類型代碼並評估獨立儲存門市欄位。
-            // 目前依物流名稱辨識，將手動填入的門市資料合併存入收件地址，並未建立 ezShip 物流單。
-            var isFamilyMart = System.Text.RegularExpressions.Regex.IsMatch(quote.ShippingName, @"全家|family\s*mart", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
-            if (isFamilyMart)
+            // 物流設定目前依名稱辨識；門市資料合併存入收件地址。此流程不建立 ezShip 物流單。
+            var options = System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant;
+            var storeCategory = System.Text.RegularExpressions.Regex.IsMatch(quote.ShippingName, @"全家|family\s*mart", options) ? "TFM"
+                : System.Text.RegularExpressions.Regex.IsMatch(quote.ShippingName, @"萊爾富|hi[ -]?life", options) ? "TLF" : null;
+            if (storeCategory is not null)
             {
                 var storeName = input.StoreName?.Trim(); var storeId = input.StoreId?.Trim(); var storeAddress = input.StoreAddress?.Trim();
-                if (string.IsNullOrWhiteSpace(storeName) || storeName.Length > 100 || string.IsNullOrWhiteSpace(storeId) || storeId.Length > 30 || storeId.Contains('\n') || storeId.Contains('\r') || string.IsNullOrWhiteSpace(storeAddress) || storeAddress.Length > 350 || storeName.Contains('\n') || storeName.Contains('\r') || storeAddress.Contains('\n') || storeAddress.Contains('\r'))
-                    return BadRequest(new { message = "請填寫有效的全家門市名稱、店號及門市地址。" });
-                address = $"全家 {storeName}（店號：{storeId}） {storeAddress}";
+                if (input.StoreCategory != storeCategory || string.IsNullOrWhiteSpace(storeName) || storeName.Length > 100 || string.IsNullOrWhiteSpace(storeId) || !System.Text.RegularExpressions.Regex.IsMatch(storeId, @"^[a-zA-Z0-9]{1,6}$") || storeId.Contains('\n') || storeId.Contains('\r') || string.IsNullOrWhiteSpace(storeAddress) || storeAddress.Length > 350 || storeName.Contains('\n') || storeName.Contains('\r') || storeAddress.Contains('\n') || storeAddress.Contains('\r'))
+                    return BadRequest(new { message = "請選擇與配送方式相符的門市，並確認門市名稱、代碼及地址。" });
+                var chain = storeCategory == "TFM" ? "全家" : "萊爾富";
+                address = $"{(storeName.StartsWith(chain, StringComparison.Ordinal) ? storeName : chain + " " + storeName)}（門市代碼：{storeId}） {storeAddress}";
             }
             if (string.IsNullOrWhiteSpace(address) || address.Length > 500) return BadRequest(new { message = "請檢查收件地址。" });
             if (quote.Total != input.ExpectedTotal.Value) return Conflict(new { message = "稅額或運費已變更，請重新確認訂單金額。" });
@@ -113,9 +116,10 @@ public sealed class OrdersController(AppDbContext db, InventoryNotifications inv
             if (orderId == 0) return Conflict(new { message = "無法產生不重複的訂單編號，請稍後再試。" });
             if (quote.CouponCode is not null)
             {
-                await using var usage = new NpgsqlCommand("insert into cmepms.monthly_coupon_usage(member_id,valid_month,order_id,code) values(@member,date_trunc('month',now() at time zone 'Asia/Taipei')::date,@order,@code) on conflict(member_id,valid_month) do nothing returning order_id",Connection,tx);
+                var usageTable=quote.CouponKind=="fixed" ? "cmepms.monthly_fixed_coupon_usage" : "cmepms.monthly_coupon_usage";
+                await using var usage = new NpgsqlCommand($"insert into {usageTable}(member_id,valid_month,order_id,code) values(@member,date_trunc('month',now() at time zone 'Asia/Taipei')::date,@order,@code) on conflict(member_id,valid_month) do nothing returning order_id",Connection,tx);
                 usage.Parameters.AddWithValue("member",userId); usage.Parameters.AddWithValue("order",orderId); usage.Parameters.AddWithValue("code",quote.CouponCode);
-                if (await usage.ExecuteScalarAsync(ct) is null) return Conflict(new { message="本月已使用過優惠碼。" });
+                if (await usage.ExecuteScalarAsync(ct) is null) return Conflict(new { message="本月已使用過此類型的優惠碼。" });
             }
             foreach (var line in quote.Lines)
             {
@@ -277,6 +281,7 @@ public sealed class OrdersController(AppDbContext db, InventoryNotifications inv
         // 2026-11-27：取消訂單時同步標記 ZZ，並保留原付款紀錄。
         await using var update = new NpgsqlCommand("update cmepms.orders set stat='ZZ',upd_date=now() where id=@id", Connection, tx); update.Parameters.AddWithValue("id", id); await update.ExecuteNonQueryAsync(ct);
         await using var usage = new NpgsqlCommand("delete from cmepms.monthly_coupon_usage where order_id=@id", Connection, tx); usage.Parameters.AddWithValue("id", id); await usage.ExecuteNonQueryAsync(ct);
+        await using var fixedUsage = new NpgsqlCommand("delete from cmepms.monthly_fixed_coupon_usage where order_id=@id", Connection, tx); fixedUsage.Parameters.AddWithValue("id", id); await fixedUsage.ExecuteNonQueryAsync(ct);
         await tx.CommitAsync(ct); return NoContent();
     }
 
@@ -337,19 +342,25 @@ public sealed class OrdersController(AppDbContext db, InventoryNotifications inv
         return NoContent();
     }
     // 2026-11-27：管理員填寫黑貓託運單號並確認出貨；更正單號保留第一次出貨時間。
-    public sealed record ShippingInput(string? TrackingNumber);
+    public sealed record ShippingInput(string? TrackingNumber, string? Carrier);
     [HttpPost("{id:long}/shipment"), Authorize(Roles = "admin")]
     public async Task<IActionResult> RecordShipment(long id, ShippingInput input, CancellationToken ct)
     {
         var raw = input.TrackingNumber?.Trim() ?? "";
         if (raw.Any(c => (c < '0' || c > '9') && c != '-' && c != ' ')) return BadRequest(new { message = "託運單號只能包含數字、空格或連字號。" });
         var number = raw.Replace("-", "").Replace(" ", "");
-        if (number.Length is not (10 or 12)) return BadRequest(new { message = "請輸入 10 碼或 12 碼託運單號。" });
+        var carrier = input.Carrier ?? "blackcat";
+        if (carrier is not ("blackcat" or "ezship")) return BadRequest(new { message = "不支援此物流類型。" });
+        if (carrier == "ezship")
+        {
+            if (raw != number || number.Length is not (8 or 9) || number.All(c => c == '0')) return BadRequest(new { message = "請輸入有效的 8 碼或 9 碼 ezShip 店到店編號。" });
+        }
+        else if (number.Length is not (10 or 12)) return BadRequest(new { message = "請輸入 10 碼或 12 碼託運單號。" });
         await Connection.OpenAsync(ct);
         await using var tx = await Connection.BeginTransactionAsync(ct);
-        await using var cmd = new NpgsqlCommand("update cmepms.orders set tracking_number=@number, shipped_at=coalesce(shipped_at,now()), stat='30', upd_date=now() where id=@id and stat in ('DD','30') and exists(select 1 from cmepms.payment p where p.order_id=@id and p.payment_status='PAID') returning id", Connection, tx);
-        cmd.Parameters.AddWithValue("number", number); cmd.Parameters.AddWithValue("id", id);
-        if (await cmd.ExecuteScalarAsync(ct) is null) return Conflict(new { message = "訂單狀態已變更，只有已確認付款或已出貨的訂單可管理單號。" });
+        await using var cmd = new NpgsqlCommand("update cmepms.orders set tracking_number=@number, shipped_at=coalesce(shipped_at,now()), stat='30', upd_date=now() where id=@id and stat in ('DD','30') and exists(select 1 from cmepms.payment p where p.order_id=@id and p.payment_status='PAID') and ((coalesce(shipping_method_name,'') ~* '(全家|family[[:space:]]*mart|萊爾富|hi[ -]?life)') = (@carrier = 'ezship')) returning id", Connection, tx);
+        cmd.Parameters.AddWithValue("number", number); cmd.Parameters.AddWithValue("id", id); cmd.Parameters.AddWithValue("carrier", carrier);
+        if (await cmd.ExecuteScalarAsync(ct) is null) return Conflict(new { message = "只有已確認付款或已出貨的訂單可管理單號，請確認物流類型與訂單配送方式相符。" });
         await tx.CommitAsync(ct); return NoContent();
     }
 

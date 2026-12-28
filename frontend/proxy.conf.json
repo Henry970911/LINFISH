@@ -1,0 +1,10 @@
+{
+  "^/ezship/callback$": {
+    "target": "http://localhost:5190",
+    "secure": false,
+    "changeOrigin": true,
+    "pathRewrite": {
+      "^/ezship/callback$": "/ezship-return"
+    }
+  }
+}

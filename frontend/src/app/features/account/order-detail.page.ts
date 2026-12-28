@@ -3,7 +3,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, ElementRef, ViewChild, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { OrderDetail, OrderService } from '../../core/services/order.service';
+import { isEzShipMethod, OrderDetail, OrderService } from '../../core/services/order.service';
 import { orderStatusName } from './order-status';
 
 // 2026-11-27：轉帳資料提交後顯示核對中，並允許更正後四碼。
@@ -125,7 +125,7 @@ import { orderStatusName } from './order-status';
                 <div class="progress-entry">
                   <span class="progress-dot" [class.complete]="(d.order.stat === '30' || d.order.stat === '40')">{{ (d.order.stat === '30' || d.order.stat === '40') ? '✓' : '' }}</span>
                   <div><strong>運送進度</strong>
-                    @if((d.order.stat === '30' || d.order.stat === '40') && d.order.trackingNumber){<small>已出貨：{{ d.order.shippedAt | date: 'yyyy/MM/dd HH:mm' }}</small><small>黑貓託運單號：{{ d.order.trackingNumber }}</small><a href="https://www.t-cat.com.tw/inquire/trace.aspx" target="_blank" rel="noopener noreferrer">前往黑貓官網查詢 →</a>}
+                    @if((d.order.stat === '30' || d.order.stat === '40') && d.order.trackingNumber){<small>已出貨：{{ d.order.shippedAt | date: 'yyyy/MM/dd HH:mm' }}</small>@if(isEzShipMethod(d.order.shippingMethodName)){<small>ezShip 店到店編號：{{ d.order.trackingNumber }}</small><a href="https://www.ezship.com.tw/receiver_query/ezship_query_shipstatus_2017.jsp" target="_blank" rel="noopener noreferrer">前往 ezShip 查詢寄送狀態 →</a>} @else {<small>黑貓託運單號：{{ d.order.trackingNumber }}</small><a href="https://www.t-cat.com.tw/inquire/trace.aspx" target="_blank" rel="noopener noreferrer">前往黑貓官網查詢 →</a>}}
                     @else {<small>尚未確認出貨</small>}
                   </div>
                 </div>
@@ -214,6 +214,7 @@ export class OrderDetailPageComponent {
   private readonly service = inject(OrderService);
   // 2026-11-27：付款狀態以 stat 顯示，舊訂單空值沿用原紀錄。
   readonly statusName = orderStatusName;
+  readonly isEzShipMethod = isEzShipMethod;
   readonly detail = signal<OrderDetail | null>(null);
   readonly message = signal('讀取中…');
   readonly busy = signal(false);

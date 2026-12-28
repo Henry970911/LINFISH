@@ -45,3 +45,9 @@ PasswordReset__FrontendUrl=https://實際網站網址
 預設使用 `smtp.gmail.com`、連接埠 `587` 和 STARTTLS，也可透過 `PasswordReset__SmtpHost` 與 `PasswordReset__SmtpPort` 覆寫。本機開發時前端網址可設為 `http://localhost:4200`。Gmail 帳號需要啟用兩步驟驗證並建立應用程式密碼；不要在聊天、程式碼或儲存庫中分享密碼。正式環境部署時請執行 `LinfishAppcation/database/production_update.sql`；開發環境初始化程式會建立密碼重設資料表。重啟後端後，請以測試帳號驗證寄信、重設、過期及舊連結無法重用。
 
 提交轉帳資料後的訂單通知沿用上述 SMTP 設定。管理者收件信箱可透過 `OrderNotifications__AdminEmail` 設定；未設定時使用 `PasswordReset__SenderEmail`。正式環境需執行 `LinfishAppcation/database/production_update.sql`，本機開發環境會由初始化程式建立通知資料表。信件待發佇列及寄送狀態儲存在 `cmepms.order_notification_outbox`；失敗的寄送會每 15 分鐘重試。通知包含訂單與收件資料，應限制資料表的存取權限。SMTP 接受信件不代表收件匣保證收到，意外中斷時可能重複寄送。
+
+## ezShip 全家選店
+
+結帳會以 ezShip 已開通的帳號啟動電子地圖，選店結果回填原結帳視窗。正式網站須部署 Cloudflare Pages Function `frontend/functions/ezship/callback.js`；本機 Angular 開發伺服器透過 proxy 將回傳送至開發環境後端；修改 proxy 設定後須重啟前端，並重新啟動後端以載入回傳端點。商家帳號設定於前端 environment 檔案，此帳號會傳給瀏覽器，請勿放密碼或 API 金鑰。請在 ezShip「電子地圖設定」中啟用全家通路，並用正式網域實際測試選店及回傳。選店只記錄門市，並不會自動在 ezShip 建立寄件單；門市資料由瀏覽器回傳，並非 ezShip 簽章驗證結果。
+
+付款確認後，管理員可於訂單「管理單號」手動登記 ezShip 店到店編號；確認出貨代表包裹已實際交寄。顧客訂單頁會顯示編號與 ezShip 查件連結。本功能沿用訂單既有物流單號欄位，不會自動建立 ezShip 寄件單或同步配送狀態。

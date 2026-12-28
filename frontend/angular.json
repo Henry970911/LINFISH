@@ -29,7 +29,11 @@
                 "glob": "**/*",
                 "input": "public"
               },
-              { "glob": "**/*", "input": "images", "output": "images" }
+              {
+                "glob": "**/*",
+                "input": "images",
+                "output": "images"
+              }
             ],
             "styles": [
               "src/app/css/global/styles.scss"
@@ -39,7 +43,10 @@
             "production": {
               "optimization": {
                 "scripts": true,
-                "styles": { "minify": true, "inlineCritical": false },
+                "styles": {
+                  "minify": true,
+                  "inlineCritical": false
+                },
                 "fonts": true
               },
               "fileReplacements": [
@@ -80,7 +87,10 @@
               "buildTarget": "linfish-web:build:development"
             }
           },
-          "defaultConfiguration": "development"
+          "defaultConfiguration": "development",
+          "options": {
+            "proxyConfig": "proxy.conf.json"
+          }
         },
         "test": {
           "builder": "@angular/build:unit-test"

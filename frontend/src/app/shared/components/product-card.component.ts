@@ -1,15 +1,16 @@
 import { CurrencyPipe } from '@angular/common';
-import { Component, Input, inject, signal } from '@angular/core';
+import { Component, Input, OnChanges, inject, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { Product } from '../../core/models/store.models';
 import { StoreService } from '../../core/services/store.service';
 import { AuthService } from '../../core/services/auth.service';
 import { FavoritesService } from '../../core/services/favorites.service';
+import { RetryImageDirective } from './retry-image.directive';
 
 @Component({
   selector: 'app-product-card',
   standalone: true,
-  imports: [CurrencyPipe, RouterLink],
+  imports: [CurrencyPipe, RouterLink, RetryImageDirective],
   styleUrl: '../../css/shared/product-card.component.scss',
   template: `
     <article class="product-card">
@@ -23,7 +24,7 @@ import { FavoritesService } from '../../core/services/favorites.service';
           <span class="product-card__badge">{{ product.badge }}</span>
         }
         <a class="product-card__image-link" [routerLink]="['/product', product.slug]" [attr.aria-label]="'查看' + product.name">
-          @if (product.image) { <img [src]="product.image" [alt]="product.name" class="product-card__image" loading="lazy" decoding="async" /> } @else { <span class="product-emoji" aria-hidden="true">{{ product.emoji }}</span><span class="visual-caption">圖片待提供</span> }
+          @if (product.image && !imageUnavailable()) { <img [appRetryImage]="product.image" (imageUnavailable)="imageUnavailable.set(true)" [alt]="product.name" class="product-card__image" loading="lazy" decoding="async" /> } @else { <span class="product-emoji" aria-hidden="true">{{ product.emoji }}</span><span class="visual-caption">{{product.image ? '圖片暫時無法載入' : '圖片待提供'}}</span> }
         </a>
         <button
           class="favorite"
@@ -58,8 +59,10 @@ import { FavoritesService } from '../../core/services/favorites.service';
     </article>
   `,
 })
-export class ProductCardComponent {
+export class ProductCardComponent implements OnChanges {
   @Input({ required: true }) product!: Product;
+  readonly imageUnavailable = signal(false);
+  ngOnChanges(): void { this.imageUnavailable.set(false); }
   readonly store = inject(StoreService);
   readonly favorites = inject(FavoritesService);
   private readonly auth = inject(AuthService);
