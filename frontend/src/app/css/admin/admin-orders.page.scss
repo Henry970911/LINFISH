@@ -29,10 +29,18 @@
 
 /* 2026-11-27：以表格分欄顯示訂單，窄螢幕可橫向捲動。 */
 .order-list-card { min-width: 0; gap: 0; }
+.order-delete-toast { position: fixed; z-index: 1000; top: 20px; right: 20px; width: min(360px, calc(100vw - 40px)); padding: 15px 18px; border: 1px solid #b7dfc9; border-radius: 12px; color: #165e43; background: rgba(240, 250, 244, .96); backdrop-filter: blur(10px); box-shadow: 0 10px 30px #233b3b26; line-height: 1.5; animation: order-toast-fade 6s ease both; }
+@keyframes order-toast-fade { 0% { opacity: 0; } 12%, 84% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .order-delete-toast { animation: none; } }
 .order-list-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
 .order-list-heading h2 { margin: 0 0 5px; font-size: 16px; }
 .order-list-heading p { margin: 0; color: #728078; font-size: 12px; }
 .order-list-heading > span { color: #728078; font-size: 12px; white-space: nowrap; }
+.order-list-controls { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 12px; color: #728078; font-size: 12px; }
+.order-bulk-delete { padding: 9px 14px; border: 1px solid #e1b7b1; border-radius: 8px; background: #fff5f4; color: #a83c31; font-size: 13px; font-weight: 700; cursor: pointer; }
+.order-bulk-delete:disabled { opacity: .5; cursor: not-allowed; }
+.order-select-column { width: 48px; min-width: 48px; text-align: center; }
+.order-select-column input { width: 17px; height: 17px; margin: 0; accent-color: #167c5a; cursor: pointer; vertical-align: middle; }
 .order-table-wrap { max-width: 100%; overflow-x: auto; }
 .orders-table { width: 100%; min-width: 880px; border-collapse: collapse; text-align: left; }
 .orders-table th { padding: 12px 14px; background: #f5f8f6; color: #6d7f77; font-size: 12px; font-weight: 600; white-space: nowrap; }

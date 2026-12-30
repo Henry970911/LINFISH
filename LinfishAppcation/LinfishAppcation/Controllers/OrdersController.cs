@@ -17,6 +17,60 @@ public sealed class OrdersController(AppDbContext db, InventoryNotifications inv
     private NpgsqlConnection Connection => (NpgsqlConnection)db.Database.GetDbConnection();
     public sealed record OrderInput(string? RecipientName, string? RecipientPhone, string? ShippingAddress, List<CheckoutItem>? Items, long? ShippingMethodId, decimal? ExpectedTotal, string? StoreName, string? StoreId, string? StoreAddress, string? CouponCode, string? StoreCategory);
     public sealed record QuoteInput(List<CheckoutItem>? Items, long? ShippingMethodId, string? CouponCode);
+    public sealed record BulkDeleteInput(List<long>? OrderIds);
+
+    [HttpPost("admin/bulk-delete"), Authorize(Roles = "admin"), EnableRateLimiting("session")]
+    public async Task<IActionResult> BulkDelete(BulkDeleteInput input, CancellationToken ct)
+    {
+        if (input.OrderIds is not { Count: > 0 } || input.OrderIds.Any(id => id <= 0) || input.OrderIds.Distinct().Count() != input.OrderIds.Count)
+            return BadRequest(new { message = "請選擇有效且不重複的訂單。" });
+
+        var ids = input.OrderIds.Order().ToArray();
+        await Connection.OpenAsync(ct);
+        await using var tx = await Connection.BeginTransactionAsync(ct);
+        try
+        {
+            await using (var locked = new NpgsqlCommand("select id from cmepms.orders where id=any(@ids) order by id for update", Connection, tx))
+            {
+                locked.Parameters.AddWithValue("ids", ids);
+                var count = 0;
+                await using var reader = await locked.ExecuteReaderAsync(ct);
+                while (await reader.ReadAsync(ct)) count++;
+                if (count != ids.Length) return Conflict(new { message = "部分訂單已不存在，沒有刪除任何訂單；請重新整理後再試。" });
+            }
+
+            const string sql = """
+                delete from cmepms.after_sale_item where after_sale_id in (select id from cmepms.after_sale where order_id=any(@ids));
+                delete from cmepms.after_sale where order_id=any(@ids);
+                delete from cmepms.payment where order_id=any(@ids);
+                delete from cmepms.shipment where order_id=any(@ids);
+                delete from cmepms.coupon_redemption where order_id=any(@ids);
+                delete from cmepms.monthly_coupon_usage where order_id=any(@ids);
+                delete from cmepms.monthly_fixed_coupon_usage where order_id=any(@ids);
+                delete from cmepms.order_notification_outbox where order_id=any(@ids);
+                delete from cmepms.order_item where order_id=any(@ids);
+                """;
+            await using (var delete = new NpgsqlCommand(sql, Connection, tx))
+            {
+                delete.Parameters.AddWithValue("ids", ids);
+                await delete.ExecuteNonQueryAsync(ct);
+            }
+            await using (var deleteOrders = new NpgsqlCommand("delete from cmepms.orders where id=any(@ids)", Connection, tx))
+            {
+                deleteOrders.Parameters.AddWithValue("ids", ids);
+                if (await deleteOrders.ExecuteNonQueryAsync(ct) != ids.Length)
+                    return Conflict(new { message = "部分訂單無法刪除，整批未刪除；請重新整理後再試。" });
+            }
+            await tx.CommitAsync(ct);
+        }
+        catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.ForeignKeyViolation)
+        {
+            return Conflict(new { message = "所選訂單有其他關聯資料，整批未刪除；請先確認資料庫關聯。" });
+        }
+
+        // 訂單刪除不變更實體庫存；會員消費統計由剩餘訂單重新計算。
+        return Ok(new { deletedCount = ids.Length });
+    }
 
     // 2026-11-27：刪除未付款訂單及其商品明細；保留付款、售後及核對中的訂單。
     [HttpDelete("{id:long}"), Authorize(Roles = "admin")]
@@ -34,6 +88,7 @@ public sealed class OrdersController(AppDbContext db, InventoryNotifications inv
         }
         try
         {
+            await using (var usage = new NpgsqlCommand("delete from cmepms.coupon_redemption where order_id=@id", Connection, tx)) { usage.Parameters.AddWithValue("id", id); await usage.ExecuteNonQueryAsync(ct); }
             await using (var usage = new NpgsqlCommand("delete from cmepms.monthly_coupon_usage where order_id=@id", Connection, tx)) { usage.Parameters.AddWithValue("id", id); await usage.ExecuteNonQueryAsync(ct); }
             await using (var usage = new NpgsqlCommand("delete from cmepms.monthly_fixed_coupon_usage where order_id=@id", Connection, tx)) { usage.Parameters.AddWithValue("id", id); await usage.ExecuteNonQueryAsync(ct); }
             await using (var items = new NpgsqlCommand("delete from cmepms.order_item where order_id=@id", Connection, tx)) { items.Parameters.AddWithValue("id", id); await items.ExecuteNonQueryAsync(ct); }
@@ -116,10 +171,10 @@ public sealed class OrdersController(AppDbContext db, InventoryNotifications inv
             if (orderId == 0) return Conflict(new { message = "無法產生不重複的訂單編號，請稍後再試。" });
             if (quote.CouponCode is not null)
             {
-                var usageTable=quote.CouponKind=="fixed" ? "cmepms.monthly_fixed_coupon_usage" : "cmepms.monthly_coupon_usage";
-                await using var usage = new NpgsqlCommand($"insert into {usageTable}(member_id,valid_month,order_id,code) values(@member,date_trunc('month',now() at time zone 'Asia/Taipei')::date,@order,@code) on conflict(member_id,valid_month) do nothing returning order_id",Connection,tx);
-                usage.Parameters.AddWithValue("member",userId); usage.Parameters.AddWithValue("order",orderId); usage.Parameters.AddWithValue("code",quote.CouponCode);
-                if (await usage.ExecuteScalarAsync(ct) is null) return Conflict(new { message="本月已使用過此類型的優惠碼。" });
+                if (quote.CouponCampaignId is null || quote.CouponKind is not ("percent" or "fixed")) throw new InvalidOperationException("Missing coupon campaign.");
+                await using var usage = new NpgsqlCommand("insert into cmepms.coupon_redemption(coupon_kind,campaign_id,member_id,order_id,code) values(@kind,@campaign,@member,@order,@code)",Connection,tx);
+                usage.Parameters.AddWithValue("kind",quote.CouponKind); usage.Parameters.AddWithValue("campaign",quote.CouponCampaignId.Value); usage.Parameters.AddWithValue("member",userId); usage.Parameters.AddWithValue("order",orderId); usage.Parameters.AddWithValue("code",quote.CouponCode);
+                await usage.ExecuteNonQueryAsync(ct);
             }
             foreach (var line in quote.Lines)
             {
@@ -281,6 +336,7 @@ public sealed class OrdersController(AppDbContext db, InventoryNotifications inv
         // 2026-11-27：取消訂單時同步標記 ZZ，並保留原付款紀錄。
         await using var update = new NpgsqlCommand("update cmepms.orders set stat='ZZ',upd_date=now() where id=@id", Connection, tx); update.Parameters.AddWithValue("id", id); await update.ExecuteNonQueryAsync(ct);
         await using var usage = new NpgsqlCommand("delete from cmepms.monthly_coupon_usage where order_id=@id", Connection, tx); usage.Parameters.AddWithValue("id", id); await usage.ExecuteNonQueryAsync(ct);
+        await using var redemption = new NpgsqlCommand("delete from cmepms.coupon_redemption where order_id=@id", Connection, tx); redemption.Parameters.AddWithValue("id", id); await redemption.ExecuteNonQueryAsync(ct);
         await using var fixedUsage = new NpgsqlCommand("delete from cmepms.monthly_fixed_coupon_usage where order_id=@id", Connection, tx); fixedUsage.Parameters.AddWithValue("id", id); await fixedUsage.ExecuteNonQueryAsync(ct);
         await tx.CommitAsync(ct); return NoContent();
     }

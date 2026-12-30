@@ -49,12 +49,18 @@ public sealed class OrderNotificationWorker(IServiceScopeFactory scopes, IConfig
             id = reader.GetInt64(0); recipient = reader.GetString(1); subject = reader.GetString(2); body = reader.GetString(3);
         }
         var success = false;
+        using var sendTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        sendTimeout.CancelAfter(TimeSpan.FromSeconds(15));
         try
         {
             using var mail = new MailMessage(sender, recipient) { Subject = subject, Body = body };
             using var smtp = new SmtpClient(host, port) { EnableSsl = true, Credentials = new NetworkCredential(username, password), Timeout = 10000 };
-            await smtp.SendMailAsync(mail, ct);
+            await smtp.SendMailAsync(mail, sendTimeout.Token);
             success = true;
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested && sendTimeout.IsCancellationRequested)
+        {
+            logger.LogWarning("Order notification delivery timed out. OutboxId: {OutboxId}", id);
         }
         catch (Exception e) when (e is SmtpException or FormatException or InvalidOperationException or ArgumentException)
         {

@@ -16,15 +16,16 @@ export class OrderService {
     stats() { return firstValueFrom(this.http.get<OrderStats>(`${this.base}/admin/stats`)); }
     detail(id: number) { return firstValueFrom(this.http.get<OrderDetail>(`${this.base}/${id}`)); }
     reportTransfer(id: number, lastFour: string) { return firstValueFrom(this.http.post<void>(`${this.base}/${id}/transfer-report`, { lastFour })); }
-    // 2026-11-27：管理員將核對失敗的訂單退回待付款。
+    /// 2026-11-27：管理員將核對失敗的訂單退回待付款。
     rejectTransfer(id: number) { return firstValueFrom(this.http.post<void>(`${this.base}/${id}/reject-transfer`, {})); }
-    // 2026-11-27：管理員記錄黑貓單號並確認出貨。
+    /// 2026-11-27：管理員記錄黑貓單號並確認出貨。
     recordShipment(id: number, trackingNumber: string, carrier: 'blackcat' | 'ezship' = 'blackcat') { return firstValueFrom(this.http.post<void>(this.base + '/' + id + '/shipment', { trackingNumber, carrier })); }
-    // 2026-11-27：顧客或管理員確認送達並完成訂單。
+    /// 2026-11-27：顧客或管理員確認送達並完成訂單。
     complete(id: number) { return firstValueFrom(this.http.post<void>(this.base + '/' + id + '/complete', {})); }
     confirmPayment(id: number) { return firstValueFrom(this.http.post<void>(`${this.base}/${id}/confirm-payment`, {})); }
     cancel(id: number) { return firstValueFrom(this.http.post<void>(`${this.base}/${id}/cancel`, {})); }
     deleteOrder(id: number) { return firstValueFrom(this.http.delete<void>(`${this.base}/${id}`)); }
+    deleteOrders(orderIds: number[]) { return firstValueFrom(this.http.post<{ deletedCount: number }>(`${this.base}/admin/bulk-delete`, { orderIds })); }
     afterSales(id: number) { return firstValueFrom(this.http.get<AfterSale[]>(`${environment.apiBaseUrl}/admin/after-sales/order/${id}`)); }
     createAfterSale(orderId: number, reason: string, refundAmount: number, items: { orderItemId: number; quantity: number }[]) { return firstValueFrom(this.http.post(`${environment.apiBaseUrl}/admin/after-sales`, { orderId, reason, refundAmount, items })); }
     afterSaleStatus(id: number, status: string) { return firstValueFrom(this.http.put<void>(`${environment.apiBaseUrl}/admin/after-sales/${id}/status`, { status })); }

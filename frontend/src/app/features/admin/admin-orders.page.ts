@@ -1,5 +1,5 @@
 import { CurrencyPipe, DatePipe } from '@angular/common';
-import { Component, ElementRef, ViewChild, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, ElementRef, ViewChild, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { orderStatusName } from '../account/order-status';
 import { AfterSale, isEzShipMethod, OrderDetail, OrderService, OrderStats, OrderSummary } from '../../core/services/order.service';
@@ -9,22 +9,23 @@ import { AfterSale, isEzShipMethod, OrderDetail, OrderService, OrderStats, Order
     selector: 'app-admin-orders-page', standalone: true, imports: [CurrencyPipe, DatePipe, FormsModule], template: `
 <!-- 2026-11-27：精簡頁面標題及上方留白。 -->
 <div class="admin-page-head orders-page-head"><div><h1>會員訂單</h1></div></div>
-@if(message()){<p role="status">{{message()}}</p>}@if(stats();as s){<section class="admin-card editor-card"><h2>訂單概況</h2><div class="stats"><div><small>訂單總數</small><b>{{s.totalOrders}}</b></div><div><small>已完成</small><b>{{completedOrders()}}</b></div><div><small>處理中</small><b>{{processingOrders()}}</b></div><div><small>已取消</small><b>{{s.cancelled}}</b></div></div><p>訂單金額合計 {{s.totalAmount | currency:'TWD':'NT$' : '1.0-2'}} · 已付款 {{s.paidAmount | currency:'TWD':'NT$' : '1.0-2'}}（{{s.paidOrders}} 筆） · 已取消 {{s.cancelledAmount | currency:'TWD':'NT$' : '1.0-2'}} · 已確認退款 {{s.refundedAmount | currency:'TWD':'NT$' : '1.0-2'}}</p></section>}<!-- 2026-11-27：訂單列表依欄位排列，避免文字與金額重疊。 -->
+@if(deleteToast(); as toast){@for(item of [toast]; track item.id){<div class="order-delete-toast" role="status" aria-live="polite">{{item.message}}</div>}}@if(message()){<p role="status">{{message()}}</p>}@if(stats();as s){<section class="admin-card editor-card"><h2>訂單概況</h2><div class="stats"><div><small>訂單總數</small><b>{{s.totalOrders}}</b></div><div><small>已完成</small><b>{{completedOrders()}}</b></div><div><small>處理中</small><b>{{processingOrders()}}</b></div><div><small>已取消</small><b>{{s.cancelled}}</b></div></div><p>訂單金額合計 {{s.totalAmount | currency:'TWD':'NT$' : '1.0-2'}} · 已付款 {{s.paidAmount | currency:'TWD':'NT$' : '1.0-2'}}（{{s.paidOrders}} 筆） · 已取消 {{s.cancelledAmount | currency:'TWD':'NT$' : '1.0-2'}} · 已確認退款 {{s.refundedAmount | currency:'TWD':'NT$' : '1.0-2'}}</p></section>}<!-- 2026-11-27：訂單列表依欄位排列，避免文字與金額重疊。 -->
 <section class="admin-card editor-card order-list-card">
-  <div class="order-list-heading"><div><h2>訂單列表</h2><p>查看訂單與會員資料</p></div><span>{{orders().length}} 筆訂單</span></div>
+  <div class="order-list-heading"><div><h2>訂單列表</h2><p>查看訂單與會員資料</p></div><div class="order-list-controls"><span>{{orders().length}} 筆訂單</span><button type="button" class="order-bulk-delete" [disabled]="busy() || !selectedOrderIds().size" (click)="deleteSelectedOrders()">刪除已勾選@if(selectedOrderIds().size){（{{selectedOrderIds().size}}）}</button></div></div>
   @if(orders().length){
     <div class="order-table-wrap" role="region" aria-label="訂單列表" tabindex="0">
       <table class="orders-table">
-        <thead><tr><th scope="col">訂單編號</th><th scope="col">會員</th><th scope="col">訂購日期</th><th scope="col">訂單狀態</th><th scope="col" class="amount-column">訂單金額</th><th scope="col"><span class="visually-hidden">操作</span></th></tr></thead>
+        <thead><tr><th scope="col" class="order-select-column"><input type="checkbox" aria-label="全選訂單" [checked]="allOrdersSelected()" [indeterminate]="someOrdersSelected()" [disabled]="busy()" (change)="toggleAllOrders($any($event.target).checked)" /></th><th scope="col">訂單編號</th><th scope="col">會員</th><th scope="col">訂購日期</th><th scope="col">訂單狀態</th><th scope="col" class="amount-column">訂單金額</th><th scope="col"><span class="visually-hidden">操作</span></th></tr></thead>
         <tbody>
           @for(o of orders();track o.id){
             <tr>
+              <td class="order-select-column"><input type="checkbox" [attr.aria-label]="'選擇訂單 ' + o.orderNo" [checked]="selectedOrderIds().has(o.id)" [disabled]="busy()" (change)="toggleOrder(o.id, $any($event.target).checked)" /></td>
               <td class="order-number">{{o.orderNo}}</td>
               <td><div class="order-customer"><strong>{{o.customerName}}</strong><small>{{o.customerNo}}</small></div></td>
               <td class="order-date">{{o.orderedAt | date:'yyyy/MM/dd HH:mm'}}</td>
               <td><span class="order-badge" [class.order-badge--review]="o.stat === '20'" [class.order-badge--payment]="o.stat === 'DD'" [class.order-badge--paid]="o.stat === '40'" [class.order-badge--cancelled]="o.stat === 'ZZ'">{{statusName(o.stat)}}</span></td>
               <td class="amount-column order-amount">{{o.total | currency:'TWD':'NT$' : '1.0-2'}}</td>
-              <td class="order-action"><button class="order-detail-button" type="button" (click)="openOrder(o.id, orderDialog)" [attr.aria-label]="'查看訂單 ' + o.orderNo + ' 明細'">查看明細 <span aria-hidden="true">→</span></button> @if(!o.isPaid && (!o.stat || o.stat === '10' || o.stat === 'ZZ')){<button class="order-detail-button" type="button" [disabled]="busy()" (click)="deleteOrder(o.id, o.orderNo)" [attr.aria-label]="'刪除訂單 ' + o.orderNo">刪除</button>}</td>
+              <td class="order-action"><button class="order-detail-button" type="button" (click)="openOrder(o.id, orderDialog)" [attr.aria-label]="'查看訂單 ' + o.orderNo + ' 明細'">查看明細 <span aria-hidden="true">→</span></button></td>
             </tr>
           }
         </tbody>
@@ -139,9 +140,38 @@ export class AdminOrdersPageComponent {
     // 2026-11-27：後台列表及明細顯示 stat 對應的付款狀態。
     readonly statusName = orderStatusName;
     readonly isEzShipMethod = isEzShipMethod;
+    private readonly destroyRef = inject(DestroyRef);
+    private deleteToastTimer?: ReturnType<typeof setTimeout>;
+    private deleteToastSequence = 0;
+    readonly deleteToast = signal<{ id: number; message: string } | null>(null);
     private service = inject(OrderService); orders = signal<OrderSummary[]>([]); stats = signal<OrderStats | null>(null); detail = signal<OrderDetail | null>(null); cases = signal<AfterSale[]>([]); message = signal(''); busy = signal(false); afterReason = ''; refundAmount = 0; returnQuantities: Record<number, number> = {};
     readonly completedOrders = computed(() => this.orders().filter(order => order.stat === '40').length);
     readonly processingOrders = computed(() => this.orders().filter(order => ['10', '20', 'DD', '30'].includes(order.stat ?? '')).length);
+    readonly selectedOrderIds = signal<Set<number>>(new Set());
+    readonly allOrdersSelected = computed(() => this.orders().length > 0 && this.orders().every(order => this.selectedOrderIds().has(order.id)));
+    readonly someOrdersSelected = computed(() => this.selectedOrderIds().size > 0 && !this.allOrdersSelected());
+    toggleOrder(id: number, checked: boolean) { this.selectedOrderIds.update(current => { const next = new Set(current); checked ? next.add(id) : next.delete(id); return next; }); }
+    toggleAllOrders(checked: boolean) { this.selectedOrderIds.set(new Set(checked ? this.orders().map(order => order.id) : [])); }
+    async deleteSelectedOrders() {
+      if (this.busy()) return;
+      const selected = this.orders().filter(order => this.selectedOrderIds().has(order.id));
+      if (!selected.length) return;
+      if (!await this.askConfirm(`確定永久刪除已勾選的 ${selected.length} 筆訂單？訂單明細、付款、出貨、售後、優惠使用與訂單通知紀錄也會刪除，顧客將無法查看；報表與會員消費統計可能改變，庫存不會回補，優惠碼可能重新開放使用。此操作無法復原。`)) return;
+      this.busy.set(true);
+      this.message.set('');
+      try {
+        const result = await this.service.deleteOrders(selected.map(order => order.id));
+        this.selectedOrderIds.set(new Set());
+        this.orders.update(orders => orders.filter(order => !selected.some(deleted => deleted.id === order.id)));
+        this.showDeleteToast(`已永久刪除 ${result.deletedCount} 筆訂單。`);
+        const refreshed = await this.load();
+        if (!refreshed) this.message.set('訂單已刪除，但統計資料更新失敗，請重新整理。');
+      } catch (error) {
+        await this.load();
+        this.message.set(`刪除結果未能確認，請重新整理核對訂單。${this.errorText(error)}`);
+      } finally { this.busy.set(false); }
+    }
+    private showDeleteToast(message: string) { clearTimeout(this.deleteToastTimer); this.deleteToast.set({ id: ++this.deleteToastSequence, message }); this.deleteToastTimer = setTimeout(() => this.deleteToast.set(null), 6000); }
     // 2026-11-27：開啟明細對話框並防止關閉後的舊請求覆蓋資料。
     // 2026-11-27：用網站內對話框替代瀏覽器確認視窗。
     @ViewChild('orderDialog') private orderDialog!: ElementRef<HTMLDialogElement>;
@@ -154,7 +184,7 @@ export class AdminOrdersPageComponent {
     private detailGeneration = 0;
     openOrder(id: number, dialog: HTMLDialogElement) { this.detailTab.set('detail'); this.trackingNumber = ''; this.ezshipNumber = ''; this.detail.set(null); this.cases.set([]); this.message.set(''); dialog.showModal(); void this.show(id); }
     closeOrder() { this.detailGeneration++; this.detail.set(null); this.cases.set([]); this.message.set(''); }
-    constructor() { void this.load(); } async load() { try { const [orders, stats] = await Promise.all([this.service.admin(), this.service.stats()]); this.orders.set(orders); this.stats.set(stats); } catch { this.message.set('訂單讀取失敗。'); } }
+    constructor() { this.destroyRef.onDestroy(() => clearTimeout(this.deleteToastTimer)); void this.load(); } async load(): Promise<boolean> { try { const [orders, stats] = await Promise.all([this.service.admin(), this.service.stats()]); this.orders.set(orders); const available = new Set(orders.map(order => order.id)); this.selectedOrderIds.update(selected => new Set([...selected].filter(id => available.has(id)))); this.stats.set(stats); return true; } catch { this.message.set('訂單讀取失敗。'); return false; } }
     async show(id: number) { const generation = ++this.detailGeneration; try { const [detail, cases] = await Promise.all([this.service.detail(id), this.service.afterSales(id)]); if (generation !== this.detailGeneration) return; if (this.detail()?.order.id !== id) { this.returnQuantities = {}; this.afterReason = ''; this.refundAmount = 0; } this.detail.set(detail); this.trackingNumber = isEzShipMethod(detail.order.shippingMethodName) ? '' : detail.order.trackingNumber ?? ''; this.ezshipNumber = isEzShipMethod(detail.order.shippingMethodName) ? detail.order.trackingNumber ?? '' : ''; this.cases.set(cases); } catch { if (generation === this.detailGeneration) this.message.set('訂單明細或售後紀錄讀取失敗。'); } }
     async confirmPayment(id: number) { if (!await this.askConfirm('請先確認已實際收到全額款項。確認後系統將扣除訂購商品庫存。')) return; this.busy.set(true); try { await this.service.confirmPayment(id); /* 2026-11-27：付款成功後立即鎖定取消，避免重新讀取失敗時顯示舊按鈕。 */ this.detail.update(current => current && current.order.id === id ? { ...current, order: { ...current.order, stat: 'DD', isPaid: true } } : current); this.orderDialog.nativeElement.close(); await this.load(); this.message.set('已記錄人工付款確認。'); } catch (e) { this.message.set(this.errorText(e)); } finally { this.busy.set(false); } }
     // 2026-11-27：管理員確認包裹已送達後完成訂單。
